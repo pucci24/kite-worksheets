@@ -39,7 +39,17 @@ While connected:
 
 **How it works:** the devices connect directly to each other over WebRTC using [PeerJS](https://peerjs.com). PeerJS's free public server only introduces the two browsers to each other. Worksheet data goes straight between the devices, encrypted, and is saved only on the therapist's device. The child's device stores nothing except the name and buddy they typed, for convenience.
 
-Both devices need internet access. Some school, hospital or corporate networks block peer-to-peer connections. PeerJS includes relay (TURN) servers for most of those cases, but not every network allows them.
+### Networks: keep both devices on the same Wi-Fi
+
+Kite doesn't use a relay server, so the two devices have to be able to reach each other directly.
+- **Same home Wi-Fi:** usually works.
+- **Phone on cellular data with a laptop on Wi-Fi:** often fails.
+- **Guest, school or clinic Wi-Fi:** often fails, because these networks block devices from talking to each other. A phone hotspot that both devices join is a good workaround.
+- **On a Mac (macOS 15 and later):** open System Settings → Privacy & Security → Local Network and switch on the browser you're using. Otherwise the Mac can't reach other devices on the Wi-Fi.
+
+If a device can't connect, the join screen says which step failed: it couldn't find the session, or it found the session but couldn't link the devices. The therapist also sees a notice when a device found the session but couldn't link. **Trouble connecting?**, on the join screen, in the session window and in Settings, lists these tips and has a **Check this device** button.
+
+To make connections work on any network later, add a relay (TURN) server in [`js/config.js`](js/config.js). Metered's Open Relay has a free plan, but it needs an account. The relay only passes along encrypted data and can't read it.
 
 ## Privacy notes
 
@@ -88,7 +98,8 @@ css/styles.css      All styles, including print styles (Print button prints just
 js/app.js           Screens, routing, saving, live-session glue
 js/widgets.js       Renders worksheet blocks; drawing canvas
 js/worksheets.js    The worksheet library
-js/live.js          Room codes, PeerJS / BroadcastChannel transports, host and guest sessions
+js/live.js          Room codes, PeerJS / BroadcastChannel transports, host and guest sessions, connection check
+js/config.js        Optional relay (TURN) servers for live sessions
 js/store.js         IndexedDB storage, backup and restore
 js/art.js           SVG drawing templates and the Kite mark
 vendor/             PeerJS 1.5.5 (MIT), qrcode-generator 1.5.2 (MIT)

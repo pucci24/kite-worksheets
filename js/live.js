@@ -3,7 +3,29 @@
 // the two browsers; worksheet data flows directly between them, encrypted).
 // A BroadcastChannel transport (?transport=local) lets two tabs talk for testing.
 
+import { EXTRA_ICE_SERVERS } from './config.js';
+
 const PREFIX = 'kite-worksheets-v1-';
+// Address-lookup (STUN) servers help two devices find a direct route to each other.
+const ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  ...EXTRA_ICE_SERVERS,
+];
+const PEER_OPTIONS = { debug: 1, config: { iceServers: ICE_SERVERS } };
+
+// Calls onFail if the two devices find each other but can't open a route.
+function watchIce(c, onFail) {
+  let tries = 0;
+  const attach = () => {
+    const pc = c.peerConnection;
+    if (!pc) { if (tries++ < 100) setTimeout(attach, 100); return; }
+    const check = () => { if (pc.iceConnectionState === 'failed') onFail(); };
+    pc.addEventListener('iceconnectionstatechange', check);
+    check();
+  };
+  attach();
+}
 const ANIMALS = ['OTTER', 'PANDA', 'TIGER', 'KOALA', 'ZEBRA', 'LLAMA', 'MOOSE', 'SHARK', 'WHALE', 'EAGLE',
   'BUNNY', 'PUPPY', 'CAMEL', 'HIPPO', 'RHINO', 'SLOTH', 'GECKO', 'ROBIN', 'BISON', 'HORSE', 'GOOSE',
   'MOUSE', 'LEMUR', 'CRANE', 'FINCH', 'SQUID', 'TAPIR', 'OWLET'];
@@ -51,12 +73,14 @@ class PeerTransport {
     return new Promise((resolve, reject) => {
       if (!window.Peer) return reject(err('nolib', 'Live sessions could not load.'));
       let opened = false;
-      const peer = new window.Peer(PREFIX + code.toLowerCase(), { debug: 1 });
+      const peer = new window.Peer(PREFIX + code.toLowerCase(), PEER_OPTIONS);
       this.peer = peer;
       peer.on('open', () => { opened = true; resolve(); });
       peer.on('connection', (c) => {
         const conn = { id: c.connectionId, send: (m) => { if (c.open) c.send(m); }, close: () => c.close() };
-        c.on('open', () => h.onConnect(conn));
+        let linked = false;
+        c.on('open', () => { linked = true; h.onConnect(conn); });
+        watchIce(c, () => { if (!linked) { h.onLinkFailed?.(); c.close(); } });
         c.on('data', (d) => h.onData(conn, d));
         c.on('close', () => h.onClose(conn));
         c.on('error', () => h.onClose(conn));
@@ -77,19 +101,29 @@ class PeerTransport {
     return new Promise((resolve, reject) => {
       if (!window.Peer) return reject(err('nolib', 'Live sessions could not load.'));
       let done = false;
+      let stage = 'find';
       const finish = (fn, v) => { if (!done) { done = true; clearTimeout(timer); fn(v); } };
-      const peer = new window.Peer({ debug: 1 });
+      const fail = (code) => { peer.destroy(); finish(reject, err(code)); };
+      const peer = new window.Peer(PEER_OPTIONS);
       this.peer = peer;
-      const timer = setTimeout(() => { peer.destroy(); finish(reject, err('timeout')); }, 20000);
+      h.onStage?.(stage);
+      const timer = setTimeout(() => fail(stage === 'link' ? 'ice' : 'network'), 18000);
       peer.on('open', () => {
         const c = peer.connect(PREFIX + code.toLowerCase(), { reliable: true, serialization: 'json' });
         c.on('open', () => finish(resolve, { send: (m) => { if (c.open) c.send(m); }, close: () => c.close() }));
-        c.on('data', (d) => h.onData(d));
+        c.on('data', (d) => { if (stage === 'find') { stage = 'link'; h.onStage?.(stage); } h.onData(d); });
         c.on('close', () => { if (done) h.onClose(); });
         c.on('error', () => { if (done) h.onClose(); });
+        watchIce(c, () => { if (!done) fail('ice'); else h.onClose(); });
+        // Once the session answers, we're past "finding" and into "linking".
+        const pcWatch = setInterval(() => {
+          const pc = c.peerConnection;
+          if (done || !pc) { if (done) clearInterval(pcWatch); return; }
+          if (pc.remoteDescription && stage === 'find') { stage = 'link'; h.onStage?.(stage); clearInterval(pcWatch); }
+        }, 150);
       });
       peer.on('error', (e) => {
-        if (!done) { peer.destroy(); finish(reject, e.type === 'peer-unavailable' ? err('notfound') : err('network', e.message)); }
+        if (!done) fail(e.type === 'peer-unavailable' ? 'notfound' : 'network');
       });
     });
   }
@@ -164,6 +198,7 @@ export class HostSession {
           onConnect: (conn) => this._connect(conn),
           onData: (conn, raw) => this.guests.get(conn.id)?.recv(raw),
           onClose: (conn) => this._close(conn),
+          onLinkFailed: () => this.h.onLinkFailed?.(),
         });
         this.code = code;
         return code;
@@ -267,8 +302,9 @@ export class GuestSession {
     this.transport = makeTransport(this.kind);
     const recv = unpacker((msg) => this.h.onMessage(msg));
     const conn = await this.transport.join(this.code, {
+      onStage: (st) => this.h.onStage?.(st),
       onData: recv,
-      onClose: () => { if (!this.closed) this.h.onClose(); },
+      onClose: () => { if (!this.closed) { this.closed = true; this.h.onClose(); } },
     });
     this.send = packer((m) => conn.send(m));
     this.send({ type: 'hello', ...this.info });
@@ -278,4 +314,36 @@ export class GuestSession {
     this.closed = true;
     this.transport?.close();
   }
+}
+
+// ── Connection check ────────────────────────────────────────────────
+// Can this device reach the service that introduces devices, and can it
+// discover a route to the internet? Returns plain booleans.
+export async function checkConnection() {
+  const out = { service: false, route: false, localNet: false };
+  const service = new Promise((resolve) => {
+    if (!window.Peer) return resolve(false);
+    const p = new window.Peer(PEER_OPTIONS);
+    const t = setTimeout(() => { p.destroy(); resolve(false); }, 8000);
+    p.on('open', () => { clearTimeout(t); p.destroy(); resolve(true); });
+    p.on('error', () => { clearTimeout(t); p.destroy(); resolve(false); });
+  });
+  const route = (async () => {
+    try {
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      pc.createDataChannel('check');
+      const types = new Set();
+      const done = new Promise((resolve) => {
+        pc.onicecandidate = (e) => { if (e.candidate) types.add(e.candidate.type); else resolve(); };
+        setTimeout(resolve, 5000);
+      });
+      await pc.setLocalDescription(await pc.createOffer());
+      await done;
+      pc.close();
+      return { route: types.has('srflx') || types.has('relay'), localNet: types.has('host') };
+    } catch { return { route: false, localNet: false }; }
+  })();
+  out.service = await service;
+  Object.assign(out, await route);
+  return out;
 }

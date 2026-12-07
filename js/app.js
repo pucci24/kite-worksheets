@@ -1,6 +1,6 @@
 import { WORKSHEETS, CATEGORIES, byId, catById } from './worksheets.js';
 import { store, uid } from './store.js';
-import { HostSession, GuestSession, normalizeCode, formatCode } from './live.js';
+import { HostSession, GuestSession, normalizeCode, formatCode, checkConnection } from './live.js';
 import { renderWorksheet, esc, speakButton, speak } from './widgets.js';
 import { kiteMark, kiteHero } from './art.js';
 
@@ -110,6 +110,34 @@ function download(name, data) {
   a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+
+// ── Connection help ─────────────────────────────────────────────────
+const CONNECT_TIPS = `<ul class="plain tips">
+  <li>Put both devices on the same Wi-Fi. A phone on cellular data usually can’t link to a laptop on Wi-Fi.</li>
+  <li>Guest, school and clinic Wi-Fi often block devices from talking to each other. A home network or a phone hotspot that both devices join usually works.</li>
+  <li>On a Mac, open System Settings, then Privacy &amp; Security, then Local Network, and switch on the browser you’re using (or the Claude app).</li>
+  <li>Keep the grown-up’s Kite page open and the screen awake while the child joins.</li>
+</ul>`;
+
+function connectionHelp(open = false) {
+  return `<details class="help" ${open ? 'open' : ''}><summary>Trouble connecting?</summary>
+    ${CONNECT_TIPS}
+    <button type="button" class="btn small" data-check>Check this device</button>
+    <div class="check-out" data-check-out aria-live="polite"></div></details>`;
+}
+
+async function runCheck(btn) {
+  const out = btn.parentElement.querySelector('[data-check-out]');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  out.innerHTML = '';
+  const r = await checkConnection();
+  const line = (ok, good, bad) => `<li class="${ok ? 'ok' : 'bad'}"><span aria-hidden="true">${ok ? '✓' : '✗'}</span> ${ok ? good : bad}</li>`;
+  out.innerHTML = `<ul class="check-list">
+    ${line(r.service, 'Reaches the service that introduces the two devices', 'Can’t reach the service that introduces the two devices. Check the internet connection, or try another network.')}
+    ${line(r.route, 'Can find a route to other devices', 'Can’t find a route to other devices. This network may block live connections.')}
+  </ul><p class="hint">${r.service && r.route ? 'This device looks ready. If joining still fails, check that both devices are on the same Wi-Fi.' : 'Fix the item marked ✗, then try joining again.'}</p>`;
+  btn.disabled = false; btn.textContent = 'Check again';
 }
 
 // ── Chrome ──────────────────────────────────────────────────────────
@@ -395,6 +423,11 @@ function renderSettings() {
       <p class="hint" data-usage></p>
     </section>
     <section class="panel">
+      <h2>Live sessions</h2>
+      <p>Live sessions link two devices directly. Both need to be on the same Wi-Fi, and some guest, school or clinic networks block it.</p>
+      ${connectionHelp(true)}
+    </section>
+    <section class="panel">
       <h2>Privacy</h2>
       <ul class="plain">
         <li>Kite has no accounts and no server. Children’s work never leaves this device unless you download it.</li>
@@ -643,6 +676,7 @@ async function startSession(resuming = false) {
     },
     onMessage: onGuestMessage,
     onPeers: (list) => { S.peers = list; refreshLive(); },
+    onLinkFailed: () => toast('A device found this session but couldn’t link up. Make sure both are on the same Wi-Fi.', 'error'),
     onLeave: (id, info, admitted) => {
       if (S.knocks.delete(id)) renderKnocks();
       if (info && admitted && !S.session?.peers().some((p) => p.id === info.token)) {
@@ -731,7 +765,8 @@ function openSessionModal() {
     <div class="link-row"><input class="input" readonly value="${esc(link)}" aria-label="Join link"><button type="button" class="btn" data-copy>Copy link</button></div>
     <h3>In this session</h3>
     <ul class="peer-list" data-peerlist>${peerListHTML()}</ul>
-    <p class="hint">You’ll be asked before anyone joins. Only the worksheet you have open is shared.</p>
+    <p class="hint">Both devices need to be on the same Wi-Fi. You’ll be asked before anyone joins, and only the worksheet you have open is shared.</p>
+    ${connectionHelp()}
     <div class="row-end"><button type="button" class="btn danger push-left" data-end>End session</button><button type="button" class="btn primary" data-close>Done</button></div>`,
   (box) => {
     box.querySelector('[data-copy]').addEventListener('click', async (e) => {
@@ -740,6 +775,7 @@ function openSessionModal() {
       }
     });
     box.querySelector('[data-end]').addEventListener('click', endSession);
+    box.querySelector('[data-check]').addEventListener('click', (e) => runCheck(e.currentTarget));
   });
 }
 
@@ -791,14 +827,16 @@ function renderJoin(opts = {}) {
     <fieldset class="avatars"><legend class="lbl">Pick a buddy</legend>${avatarPicker(KID_AVATARS, saved.avatar || '🦊', 'avatar')}</fieldset>
     ${opts.error ? `<p class="form-error" role="alert">${esc(opts.error)}</p>` : ''}
     <button class="btn big primary" type="submit">Join</button>
+    ${connectionHelp(opts.errorCode === 'ice' || opts.errorCode === 'network' || opts.errorCode === 'timeout')}
   </form></main>`;
   $app.querySelector(opts.error ? '#code' : (code ? '#kname' : '#code'))?.focus();
 }
 
 function joinError(e) {
-  if (e?.code === 'notfound') return 'We couldn’t find that room code. Check it with your grown-up and try again.';
-  if (e?.code === 'nolib') return 'Live sessions couldn’t load. Check the internet connection and try again.';
-  return 'Couldn’t connect. Both devices need internet, and some school or office networks block live connections.';
+  if (e?.code === 'notfound') return 'We couldn’t find that room code. Check it with your grown-up, and make sure their Kite page is still open.';
+  if (e?.code === 'ice') return 'Found the session, but couldn’t link the two devices. Put both on the same Wi-Fi and try again.';
+  if (e?.code === 'nolib') return 'Live sessions couldn’t load. Check this device’s internet connection and try again.';
+  return 'Couldn’t reach the live-session service. Check this device’s internet connection and try again.';
 }
 
 async function joinSession(code, name, avatar) {
@@ -814,7 +852,11 @@ async function joinSession(code, name, avatar) {
 async function connectGuest() {
   const g = S.g;
   if (!g) return;
-  const sess = new GuestSession(TRANSPORT, g.code, g.info, { onMessage: onHostMessage, onClose: onGuestClosed });
+  const sess = new GuestSession(TRANSPORT, g.code, g.info, {
+    onMessage: onHostMessage,
+    onClose: onGuestClosed,
+    onStage: (stage) => { if (S.g === g && g.status === 'connecting') { g.stage = stage; renderGuest(); } },
+  });
   try {
     await sess.connect();
     if (S.g !== g) { sess.leave(); return; }
@@ -824,13 +866,13 @@ async function connectGuest() {
     if (S.g !== g) return;
     if (g.status === 'reconnecting') return scheduleReconnect();
     S.role = null; S.g = null; S.session = null;
-    renderJoin({ code: g.code, error: joinError(e) });
+    renderJoin({ code: g.code, error: joinError(e), errorCode: e?.code });
   }
 }
 
 function onGuestClosed() {
   const g = S.g;
-  if (!g || ['ended', 'denied', 'lost'].includes(g.status)) return;
+  if (!g || ['ended', 'denied', 'lost', 'reconnecting'].includes(g.status)) return;
   if (g.status === 'knocking' || g.status === 'connecting') { g.status = 'lost'; renderGuest(); return; }
   g.status = 'reconnecting';
   banner('Connection lost. Reconnecting…');
@@ -918,7 +960,10 @@ function renderGuest() {
   if (!g) return go('#/');
   const hostName = g.host ? `${esc(g.host.avatar)} ${esc(g.host.name)}` : 'your grown-up';
   switch (g.status) {
-    case 'connecting': return waitScreen('Connecting…');
+    case 'connecting':
+      return waitScreen('Connecting…', g.stage === 'link'
+        ? 'Found the session. Linking the two devices…<br><span class="slow-hint">Taking a while? Both devices need to be on the same Wi-Fi.</span>'
+        : 'Looking for the session…');
     case 'knocking': return waitScreen('Knock knock!', `Waiting for your grown-up to let you in, ${esc(g.info.name)}.`);
     case 'denied': return waitScreen('Not this time', 'Your grown-up didn’t let this one in. Check the room code and try again.', '<a class="btn primary" href="#/join" data-reset>Try again</a>');
     case 'ended': return waitScreen('All done for today', 'Great work! The session has ended.', '<a class="btn primary" href="#/" data-reset>Back to start</a>');
@@ -1007,6 +1052,7 @@ function bindGlobal() {
       return;
     }
     if (t.matches('[data-print]')) { window.print(); return; }
+    if (t.matches('[data-check]')) { runCheck(t); return; }
     if (t.matches('[data-done]')) {
       const v = S.view;
       const next = v.rec.status === 'done' ? 'started' : 'done';
