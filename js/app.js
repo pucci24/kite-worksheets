@@ -676,7 +676,9 @@ async function startSession(resuming = false) {
     },
     onMessage: onGuestMessage,
     onPeers: (list) => { S.peers = list; refreshLive(); },
-    onLinkFailed: () => toast('A device found this session but couldn’t link up. Make sure both are on the same Wi-Fi.', 'error'),
+    onLinkFailed: () => toast(/Mac/.test(navigator.platform)
+      ? 'A device found this session but couldn’t link up. On this Mac, open System Settings, then Privacy & Security, then Local Network, and switch on this browser.'
+      : 'A device found this session but couldn’t link up. Make sure both are on the same Wi-Fi.', 'error'),
     onLeave: (id, info, admitted) => {
       if (S.knocks.delete(id)) renderKnocks();
       if (info && admitted && !S.session?.peers().some((p) => p.id === info.token)) {
