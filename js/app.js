@@ -1078,7 +1078,10 @@ async function boot() {
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem('kite.live') || 'null'); } catch {}
   route();
-  if (saved?.code && saved.transport === TRANSPORT) {
+  if (params.get('join')) {
+    // Opening a join link means this tab is joining, not hosting.
+    sessionStorage.removeItem('kite.live');
+  } else if (saved?.code && saved.transport === TRANSPORT) {
     resumeCode = saved.code;
     S.admitted = new Set(saved.tokens || []);
     startSession(true);
