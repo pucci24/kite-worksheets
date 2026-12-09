@@ -703,7 +703,8 @@ function gameTower(el, b, ctx, set) {
     }
 
     const top = R - 1;
-    const items = []; // { depth, svg }
+    const items = []; // tower blocks, in build order: bottom row up, back to front
+    const pile = [];  // fallen blocks: { layer, depth, svg }
     const blockAttrs = (id, r, p, locked) => {
       const where = r % 2 === 0 ? ['back', 'middle', 'front'][p] : ['left', 'middle', 'right'][p];
       const label = `${TOWER_CATS[cats[id]].name} block, row ${r + 1}, ${where}${locked && !fallen ? ', can’t be pulled yet' : ''}`;
@@ -736,7 +737,7 @@ function gameTower(el, b, ctx, set) {
         if (!fallen || r <= breakRow) {
           const g = box(e.x0, e.x1, y0, y1, e.z0, e.z1, c, blockAttrs(id, r, p, fallen || !!blocked(rows, r)));
           if (!fallen && breakRow >= 0 && r > breakRow) upper += g;
-          else items.push({ depth: (e.x0 + e.x1) / 2 + (e.z0 + e.z1) / 2 + (y0 + y1) / 2, svg: g });
+          else items.push(g);
           if (fallen) stamp(e, y1);
         }
       });
@@ -773,20 +774,23 @@ function gameTower(el, b, ctx, set) {
           const from = P((e.x0 + e.x1) / 2, r * TOWER_H, (e.z0 + e.z1) / 2);
           const to = P((re.x0 + re.x1) / 2, y0, (re.z0 + re.z1) / 2);
           const g = box(re.x0, re.x1, y0, y1, re.z0, re.z1, TOWER_CATS[cats[id]].c, blockAttrs(id, r, p, true));
-          items.push({
-            depth: (re.x0 + re.x1) / 2 + (re.z0 + re.z1) / 2 + (y0 + y1) / 2,
+          pile.push({
+            layer: y0, depth: (re.x0 + re.x1) / 2 + (re.z0 + re.z1) / 2,
             svg: `<g class="fallen-block" data-fx="${(from[0] - to[0]).toFixed(1)}" data-fy="${(from[1] - to[1]).toFixed(1)}" data-order="${order++}">${g}</g>`,
           });
         });
       }
     }
 
-    items.sort((a, b2) => a.depth - b2.depth);
+    // Pile: lower layers first, then back to front. Pieces lying behind the stump draw before it.
+    pile.sort((a, b2) => (a.layer - b2.layer) || (a.depth - b2.depth));
+    const behind = pile.filter((pc) => pc.depth < -1.6 && pc.layer < 0.01).map((pc) => pc.svg).join('');
+    const rest = pile.filter((pc) => !(pc.depth < -1.6 && pc.layer < 0.01)).map((pc) => pc.svg).join('');
     const table = box(-TABLE, TABLE, -0.32, 0, -TABLE, TABLE, '#C8A27C');
     const base = box(-1.8, 1.8, 0, 0.06, -1.8, 1.8, '#1F2B4D');
     const sway = upper
       ? `<g class="upper sway" style="transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;--a:${tipDeg.toFixed(2)}deg;--p:${(2.4 - Math.min(1.3, state.risk)).toFixed(2)}s">${upper}</g>` : '';
-    return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px">${table}${base}${items.map((i) => i.svg).join('')}${sway}</svg>`, risk: state.risk };
+    return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px">${table}${base}${behind}${items.join('')}${rest}${sway}</svg>`, risk: state.risk };
   }
 
   const reason = (code) => {
