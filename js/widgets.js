@@ -581,6 +581,11 @@ function dropBlocks(towerEl) {
   const svg = towerEl.querySelector('svg');
   const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width || 1; // screen px per SVG unit
   const G = 2400; // px/s²
+  // First the loose part of the tower tips over its edge as one piece, then the blocks come apart and drop.
+  const group = towerEl.querySelector('.upper.scatter');
+  const TIP_MS = 340;
+  group?.animate([{ transform: 'rotate(0deg)' }, { transform: `rotate(${+group.dataset.tip || 0}deg)` }],
+    { duration: TIP_MS, easing: 'cubic-bezier(.5, 0, 1, 1)', fill: 'forwards' });
   blocks.forEach((g) => {
     const vx = +g.dataset.vx; const vy = +g.dataset.vy; const spin = +g.dataset.spin;
     const top = g.getBoundingClientRect().top;
@@ -594,7 +599,7 @@ function dropBlocks(towerEl) {
       const y = (vy * s + 0.5 * G * s * s) / scale;
       frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${(spin * s).toFixed(1)}deg)` });
     }
-    const anim = g.animate(frames, { duration: t * 1000, delay: +g.dataset.delay, easing: 'linear', fill: 'forwards' });
+    const anim = g.animate(frames, { duration: t * 1000, delay: TIP_MS - 60 + +g.dataset.delay, easing: 'linear', fill: 'forwards' });
     anim.onfinish = () => g.remove();
   });
 }
@@ -736,10 +741,10 @@ function gameTower(el, b, ctx, set) {
       const dir = rnd() < 0.8 ? side : -side;
       // Higher blocks have further to topple, so they drift out faster.
       const height = r - breakRow;
-      const vx = Math.round(dir * (50 + height * 22 + rnd() * 90));
-      const vy = Math.round(-(rnd() * 70));
-      const spin = Math.round(dir * (60 + rnd() * 240));
-      const delay = Math.round((height - 1) * 25 + rnd() * 60);
+      const vx = Math.round(dir * (12 + height * 9 + rnd() * 22));
+      const vy = 0;
+      const spin = Math.round(dir * (15 + rnd() * 55));
+      const delay = Math.round(rnd() * 70);
       return `<g class="fly" data-vx="${vx}" data-vy="${vy}" data-spin="${spin}" data-delay="${delay}">${svgBox}</g>`;
     }).join('');
 
@@ -751,7 +756,7 @@ function gameTower(el, b, ctx, set) {
     const groupStyle = `transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;`;
     const swayTime = (2.4 - Math.min(1.3, state.risk)).toFixed(2);
     const upperGroup = !upper ? '' : fallen
-      ? `<g class="upper scatter">${upper}</g>`
+      ? `<g class="upper scatter" style="${groupStyle}" data-tip="${(tipDeg * 0.6).toFixed(1)}">${upper}</g>`
       : `<g class="upper sway" style="${groupStyle}--a:${tipDeg.toFixed(2)}deg;--p:${swayTime}s">${upper}</g>`;
     return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px" aria-hidden="false">${base}${lower}${upperGroup}</svg>`, risk: state.risk };
   }

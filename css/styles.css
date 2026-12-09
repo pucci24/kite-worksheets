@@ -697,6 +697,7 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
   0%, 100% { transform: rotate(calc(var(--a) * -0.45)); }
   50% { transform: rotate(var(--a)); }
 }
+.upper.scatter { transform-box: view-box; }
 .fly { transform-box: fill-box; transform-origin: center; pointer-events: none; }
 .tt-rule { text-align: center; max-width: 30ch; }
 .tt-note { margin-top: .6rem; font-weight: 700; color: var(--pen); }
