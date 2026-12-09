@@ -573,34 +573,19 @@ export function analyzeTower(rows) {
   return { fallen: false, ...worst };
 }
 
-// Loose blocks fall under gravity until they're past the bottom of the screen.
+// Fallen blocks drop straight down onto the table: gravity, a small settle, done.
 function dropBlocks(towerEl) {
-  const blocks = [...towerEl.querySelectorAll('.fly')];
-  if (!blocks.length) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { blocks.forEach((g) => g.remove()); return; }
-  const svg = towerEl.querySelector('svg');
-  const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width || 1; // screen px per SVG unit
-  const G = 2400; // px/s²
-  // First the loose part of the tower tips over its edge as one piece, then the blocks come apart and drop.
-  const group = towerEl.querySelector('.upper.scatter');
-  const TIP_MS = 340;
-  group?.animate([{ transform: 'rotate(0deg)' }, { transform: `rotate(${+group.dataset.tip || 0}deg)` }],
-    { duration: TIP_MS, easing: 'cubic-bezier(.5, 0, 1, 1)', fill: 'forwards' });
+  const blocks = [...towerEl.querySelectorAll('.fallen-block')];
+  if (!blocks.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   blocks.forEach((g) => {
-    const vx = +g.dataset.vx; const vy = +g.dataset.vy; const spin = +g.dataset.spin;
-    const top = g.getBoundingClientRect().top;
-    const fall = Math.max(window.innerHeight, document.documentElement.clientHeight) - top + 160;
-    const t = (-vy + Math.sqrt(vy * vy + 2 * G * fall)) / G; // seconds until it's off screen
-    const frames = [];
-    const steps = Math.max(12, Math.round(t * 40));
-    for (let i = 0; i <= steps; i++) {
-      const s = (t * i) / steps;
-      const x = (vx * s) / scale;
-      const y = (vy * s + 0.5 * G * s * s) / scale;
-      frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${(spin * s).toFixed(1)}deg)` });
-    }
-    const anim = g.animate(frames, { duration: t * 1000, delay: TIP_MS - 60 + +g.dataset.delay, easing: 'linear', fill: 'forwards' });
-    anim.onfinish = () => g.remove();
+    const fx = +g.dataset.fx; const fy = +g.dataset.fy;
+    const ms = Math.round(260 + Math.sqrt(Math.max(0, -fy)) * 34);
+    g.animate([
+      { transform: `translate(${fx}px, ${fy}px)`, easing: 'cubic-bezier(.45, 0, .9, .55)' },
+      { transform: 'translate(0, 0)', offset: 0.88, easing: 'ease-out' },
+      { transform: 'translate(0, -3px)', offset: 0.94, easing: 'ease-in' },
+      { transform: 'translate(0, 0)' },
+    ], { duration: ms, delay: +g.dataset.order * 45, fill: 'backwards' });
   });
 }
 
@@ -684,81 +669,124 @@ function gameTower(el, b, ctx, set) {
     if (blk && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pull(+blk.dataset.brick); }
   });
 
-  function towerSVG(rows, cats, fallen, whyCode, freshFall) {
+  function towerSVG(rows, cats, fallen, whyCode) {
     const R = rows.length;
     const U = TOWER_U;
-    const W = Math.round(6 * ISO_C * U + 70);
+    const TABLE = 3.6; // half-width of the table top, in block widths
+    const W = Math.round(2 * TABLE * 2 * ISO_C * U + 24);
     const cx = W / 2;
-    const cy = 22 + 1.5 * U + R * TOWER_H * U;
-    const H = Math.round(cy + 1.5 * U + 0.3 * U + 16);
+    const cy = 18 + Math.max(1.5 * U + R * TOWER_H * U, TABLE * U);
+    const H = Math.round(cy + TABLE * U + 0.35 * U + 14);
     const P = (x, y, z) => [cx + (x - z) * ISO_C * U, cy + (x + z) * ISO_S * U - y * U];
     const pt = (x, y, z) => P(x, y, z).map((v) => v.toFixed(1)).join(',');
     const box = (x0, x1, y0, y1, z0, z1, color, attrs = '') => `<g ${attrs}>
       <polygon points="${[pt(x0, y0, z1), pt(x1, y0, z1), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, -0.04)}"/>
       <polygon points="${[pt(x1, y0, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x1, y0, z1)].join(' ')}" fill="${shade(color, 0.16)}"/>
       <polygon points="${[pt(x0, y1, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, 0.42)}"/></g>`;
+    // Footprint of a block: even rows run along x, odd rows along z.
+    const extent = (r, p) => {
+      const off = p - 1;
+      return r % 2 === 0 ? { x0: -1.48, x1: 1.48, z0: off - 0.47, z1: off + 0.47 } : { x0: off - 0.47, x1: off + 0.47, z0: -1.48, z1: 1.48 };
+    };
 
     const state = analyzeTower(rows);
-    let breakRow = -1; let tipDeg = 0; let pivot = [cx, cy]; let tx = 0;
+    let breakRow = -1; let tipDeg = 0; let pivot = [cx, cy]; let axis = 'x'; let dir = 1;
     if (fallen && whyCode) {
       const [kind, rowS, dirS] = String(whyCode).split(':');
       breakRow = +rowS;
-      const dir = +dirS;
-      const present = [0, 1, 2].filter((p) => rows[breakRow]?.[p] != null);
-      const edge = present.length ? (dir < 0 ? Math.min(...present) - 1.5 : Math.max(...present) - 0.5) : 0;
-      const y = (breakRow + 1) * TOWER_H;
-      const alongZ = breakRow % 2 === 0; // even rows are spaced front to back
-      pivot = alongZ ? P(0, y, edge) : P(edge, y, 0);
-      const screenDir = kind === 'empty' ? -1 : (alongZ ? -dir : dir);
-      tipDeg = (kind === 'empty' ? 14 : 26) * screenDir;
-      tx = 14 * screenDir;
+      if (kind === 'empty') { axis = 'x'; dir = 1; } else { axis = breakRow % 2 === 0 ? 'z' : 'x'; dir = +dirS || 1; }
     } else if (!fallen && state.risk > 0.35 && state.row >= 0) {
       breakRow = state.row;
-      const y = (breakRow + 1) * TOWER_H;
       const alongZ = breakRow % 2 === 0;
-      pivot = alongZ ? P(0, y, state.edge) : P(state.edge, y, 0);
-      pivot = alongZ ? P(0, y, 0) : P(0, y, 0);
+      pivot = P(0, (breakRow + 1) * TOWER_H, 0);
       tipDeg = (alongZ ? -state.dir : state.dir) * (0.8 + Math.min(4, (state.risk - 0.35) * 8));
     }
 
     const top = R - 1;
-    const rowSVG = (r, fly) => rows[r].map((id, p) => {
-      if (id == null) return '';
-      const c = TOWER_CATS[cats[id]].c;
-      const off = p - 1;
-      const y0 = r * TOWER_H + 0.015; const y1 = (r + 1) * TOWER_H - 0.015;
-      const locked = fallen || !!blocked(rows, r);
+    const items = []; // { depth, svg }
+    const blockAttrs = (id, r, p, locked) => {
       const where = r % 2 === 0 ? ['back', 'middle', 'front'][p] : ['left', 'middle', 'right'][p];
       const label = `${TOWER_CATS[cats[id]].name} block, row ${r + 1}, ${where}${locked && !fallen ? ', can’t be pulled yet' : ''}`;
-      const attrs = `class="tblock ${locked ? 'locked' : ''}" data-brick="${id}" role="button" tabindex="${fallen ? -1 : 0}" aria-label="${esc(label)}"`;
-      const svgBox = r % 2 === 0
-        ? box(-1.48, 1.48, y0, y1, off - 0.47, off + 0.47, c, attrs)
-        : box(off - 0.47, off + 0.47, y0, y1, -1.48, 1.48, c, attrs);
-      if (!fly) return svgBox;
-      // Each loose block flies off on its own path, mostly away from the side that gave way.
-      const rnd = rng(id * 7919 + r * 104729 + 13);
-      const side = Math.sign(tipDeg) || (rnd() < 0.5 ? -1 : 1);
-      const dir = rnd() < 0.8 ? side : -side;
-      // Higher blocks have further to topple, so they drift out faster.
-      const height = r - breakRow;
-      const vx = Math.round(dir * (12 + height * 9 + rnd() * 22));
-      const vy = 0;
-      const spin = Math.round(dir * (15 + rnd() * 55));
-      const delay = Math.round(rnd() * 70);
-      return `<g class="fly" data-vx="${vx}" data-vy="${vy}" data-spin="${spin}" data-delay="${delay}">${svgBox}</g>`;
-    }).join('');
+      return `class="tblock ${locked ? 'locked' : ''}" data-brick="${id}" role="button" tabindex="${fallen ? -1 : 0}" aria-label="${esc(label)}"`;
+    };
 
-    let lower = ''; let upper = '';
+    // The table, with the remaining height of the tower stump recorded for landing.
+    const CELL = 0.25;
+    const N_CELLS = Math.round((2 * TABLE) / CELL);
+    const heights = new Float32Array(N_CELLS * N_CELLS);
+    const cellRange = (a0, a1) => [Math.max(0, Math.floor((a0 + TABLE) / CELL)), Math.min(N_CELLS - 1, Math.ceil((a1 + TABLE) / CELL) - 1)];
+    const stamp = (e, yTop) => {
+      const [i0, i1] = cellRange(e.x0, e.x1); const [k0, k1] = cellRange(e.z0, e.z1);
+      for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) heights[i * N_CELLS + k] = Math.max(heights[i * N_CELLS + k], yTop);
+    };
+    const restOn = (e) => {
+      const [i0, i1] = cellRange(e.x0, e.x1); const [k0, k1] = cellRange(e.z0, e.z1);
+      let h = 0;
+      for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) h = Math.max(h, heights[i * N_CELLS + k]);
+      return h;
+    };
+
+    let upper = '';
     for (let r = 0; r <= top; r++) {
-      if (breakRow >= 0 && r > breakRow) { if (!fallen || freshFall) upper += rowSVG(r, fallen); } else lower += rowSVG(r);
+      rows[r].forEach((id, p) => {
+        if (id == null) return;
+        const e = extent(r, p);
+        const y0 = r * TOWER_H + 0.015; const y1 = (r + 1) * TOWER_H - 0.015;
+        const c = TOWER_CATS[cats[id]].c;
+        if (!fallen || r <= breakRow) {
+          const g = box(e.x0, e.x1, y0, y1, e.z0, e.z1, c, blockAttrs(id, r, p, fallen || !!blocked(rows, r)));
+          if (!fallen && breakRow >= 0 && r > breakRow) upper += g;
+          else items.push({ depth: (e.x0 + e.x1) / 2 + (e.z0 + e.z1) / 2 + (y0 + y1) / 2, svg: g });
+          if (fallen) stamp(e, y1);
+        }
+      });
     }
-    const base = box(-1.8, 1.8, -0.32, 0, -1.8, 1.8, '#1F2B4D');
-    const groupStyle = `transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;`;
-    const swayTime = (2.4 - Math.min(1.3, state.risk)).toFixed(2);
-    const upperGroup = !upper ? '' : fallen
-      ? `<g class="upper scatter" style="${groupStyle}" data-tip="${(tipDeg * 0.6).toFixed(1)}">${upper}</g>`
-      : `<g class="upper sway" style="${groupStyle}--a:${tipDeg.toFixed(2)}deg;--p:${swayTime}s">${upper}</g>`;
-    return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px" aria-hidden="false">${base}${lower}${upperGroup}</svg>`, risk: state.risk };
+
+    // Blocks above the row that gave way fall straight down from where they were,
+    // landing on the table (or each other) a little toward the side the tower tipped.
+    if (fallen) {
+      let order = 0;
+      for (let r = breakRow + 1; r <= top; r++) {
+        rows[r].forEach((id, p) => {
+          if (id == null) return;
+          const rnd = rng(id * 7919 + r * 131 + 17);
+          const e = extent(r, p);
+          // Higher blocks land further out. Each tries a few spots near there and
+          // settles where it can lie lowest, so the pile spreads out flat.
+          const reach = (r - breakRow) / Math.max(1, top - breakRow);
+          const want = 0.8 + reach * 2.2;
+          const cx0 = (e.x0 + e.x1) / 2; const cz0 = (e.z0 + e.z1) / 2;
+          const lim = (a0, a1, d) => Math.max(-TABLE - a0, Math.min(TABLE - a1, d));
+          let re = null; let best = Infinity;
+          for (let t = 0; t < 16; t++) {
+            const along = dir * (want + (rnd() - 0.4) * 1.6);
+            const across = (rnd() - 0.5) * 5.6;
+            const tx = axis === 'x' ? along : across; const tz = axis === 'z' ? along : across;
+            const dx = lim(e.x0, e.x1, tx - cx0); const dz = lim(e.z0, e.z1, tz - cz0);
+            const cand = { x0: e.x0 + dx, x1: e.x1 + dx, z0: e.z0 + dz, z1: e.z1 + dz };
+            const ca = axis === 'x' ? (cand.x0 + cand.x1) / 2 : (cand.z0 + cand.z1) / 2;
+            const score = restOn(cand) * 4 + Math.abs(ca - dir * want) * 0.35;
+            if (score < best) { best = score; re = cand; }
+          }
+          const y0 = restOn(re); const y1 = y0 + TOWER_H - 0.03;
+          stamp(re, y1);
+          const from = P((e.x0 + e.x1) / 2, r * TOWER_H, (e.z0 + e.z1) / 2);
+          const to = P((re.x0 + re.x1) / 2, y0, (re.z0 + re.z1) / 2);
+          const g = box(re.x0, re.x1, y0, y1, re.z0, re.z1, TOWER_CATS[cats[id]].c, blockAttrs(id, r, p, true));
+          items.push({
+            depth: (re.x0 + re.x1) / 2 + (re.z0 + re.z1) / 2 + (y0 + y1) / 2,
+            svg: `<g class="fallen-block" data-fx="${(from[0] - to[0]).toFixed(1)}" data-fy="${(from[1] - to[1]).toFixed(1)}" data-order="${order++}">${g}</g>`,
+          });
+        });
+      }
+    }
+
+    items.sort((a, b2) => a.depth - b2.depth);
+    const table = box(-TABLE, TABLE, -0.32, 0, -TABLE, TABLE, '#C8A27C');
+    const base = box(-1.8, 1.8, 0, 0.06, -1.8, 1.8, '#1F2B4D');
+    const sway = upper
+      ? `<g class="upper sway" style="transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;--a:${tipDeg.toFixed(2)}deg;--p:${(2.4 - Math.min(1.3, state.risk)).toFixed(2)}s">${upper}</g>` : '';
+    return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px">${table}${base}${items.map((i) => i.svg).join('')}${sway}</svg>`, risk: state.risk };
   }
 
   const reason = (code) => {
@@ -782,9 +810,9 @@ function gameTower(el, b, ctx, set) {
     let risk = analyzeTower(rows).risk;
     if (sig !== lastSig || force === true) {
       const freshFall = fallen && lastSig !== '' && !lastSig.includes('|true|');
-      const out = towerSVG(rows, cats, fallen, why, freshFall);
+      const out = towerSVG(rows, cats, fallen, why);
       towerEl.innerHTML = out.svg;
-      dropBlocks(towerEl);
+      if (freshFall) dropBlocks(towerEl);
       risk = out.risk;
       lastSig = sig;
     }

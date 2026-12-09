@@ -681,7 +681,7 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
 .dg-talk { font-size: 1.1rem; max-width: 40ch; }
 .dg .field { margin-top: .9rem; }
 
-.tt-wrap { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 1.6rem; align-items: start; }
+.tt-wrap { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 1.6rem; align-items: start; }
 .tower-col { display: flex; flex-direction: column; align-items: center; gap: .4rem; }
 .tower { width: 100%; display: flex; justify-content: center; }
 .tower svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -697,8 +697,7 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
   0%, 100% { transform: rotate(calc(var(--a) * -0.45)); }
   50% { transform: rotate(var(--a)); }
 }
-.upper.scatter { transform-box: view-box; }
-.fly { transform-box: fill-box; transform-origin: center; pointer-events: none; }
+.fallen-block { pointer-events: none; }
 .tt-rule { text-align: center; max-width: 30ch; }
 .tt-note { margin-top: .6rem; font-weight: 700; color: var(--pen); }
 .tt-note.wobble { color: #B45309; }
