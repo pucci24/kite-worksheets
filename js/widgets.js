@@ -573,6 +573,32 @@ export function analyzeTower(rows) {
   return { fallen: false, ...worst };
 }
 
+// Loose blocks fall under gravity until they're past the bottom of the screen.
+function dropBlocks(towerEl) {
+  const blocks = [...towerEl.querySelectorAll('.fly')];
+  if (!blocks.length) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { blocks.forEach((g) => g.remove()); return; }
+  const svg = towerEl.querySelector('svg');
+  const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width || 1; // screen px per SVG unit
+  const G = 2400; // px/s²
+  blocks.forEach((g) => {
+    const vx = +g.dataset.vx; const vy = +g.dataset.vy; const spin = +g.dataset.spin;
+    const top = g.getBoundingClientRect().top;
+    const fall = Math.max(window.innerHeight, document.documentElement.clientHeight) - top + 160;
+    const t = (-vy + Math.sqrt(vy * vy + 2 * G * fall)) / G; // seconds until it's off screen
+    const frames = [];
+    const steps = Math.max(12, Math.round(t * 40));
+    for (let i = 0; i <= steps; i++) {
+      const s = (t * i) / steps;
+      const x = (vx * s) / scale;
+      const y = (vy * s + 0.5 * G * s * s) / scale;
+      frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${(spin * s).toFixed(1)}deg)` });
+    }
+    const anim = g.animate(frames, { duration: t * 1000, delay: +g.dataset.delay, easing: 'linear', fill: 'forwards' });
+    anim.onfinish = () => g.remove();
+  });
+}
+
 function gameTower(el, b, ctx, set) {
   const key = b.key;
   const N = 18;
@@ -708,12 +734,13 @@ function gameTower(el, b, ctx, set) {
       const rnd = rng(id * 7919 + r * 104729 + 13);
       const side = Math.sign(tipDeg) || (rnd() < 0.5 ? -1 : 1);
       const dir = rnd() < 0.8 ? side : -side;
-      const dx = Math.round(dir * (500 + rnd() * 900));
-      const up = Math.round(-(120 + rnd() * 260) - (r - breakRow) * 20);
-      const dy = Math.round(500 + rnd() * 700);
-      const spin = Math.round(dir * (240 + rnd() * 720));
-      const delay = Math.round((r - breakRow - 1) * 40 + rnd() * 90);
-      return `<g class="fly" style="--dx:${dx}px;--up:${up}px;--dy:${dy}px;--spin:${spin}deg;animation-delay:${delay}ms">${svgBox}</g>`;
+      // Higher blocks have further to topple, so they drift out faster.
+      const height = r - breakRow;
+      const vx = Math.round(dir * (50 + height * 22 + rnd() * 90));
+      const vy = Math.round(-(rnd() * 70));
+      const spin = Math.round(dir * (60 + rnd() * 240));
+      const delay = Math.round((height - 1) * 25 + rnd() * 60);
+      return `<g class="fly" data-vx="${vx}" data-vy="${vy}" data-spin="${spin}" data-delay="${delay}">${svgBox}</g>`;
     }).join('');
 
     let lower = ''; let upper = '';
@@ -752,7 +779,7 @@ function gameTower(el, b, ctx, set) {
       const freshFall = fallen && lastSig !== '' && !lastSig.includes('|true|');
       const out = towerSVG(rows, cats, fallen, why, freshFall);
       towerEl.innerHTML = out.svg;
-      towerEl.querySelectorAll('.fly').forEach((g) => g.addEventListener('animationend', () => g.remove(), { once: true }));
+      dropBlocks(towerEl);
       risk = out.risk;
       lastSig = sig;
     }

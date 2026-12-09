@@ -697,12 +697,7 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
   0%, 100% { transform: rotate(calc(var(--a) * -0.45)); }
   50% { transform: rotate(var(--a)); }
 }
-.fly { transform-box: fill-box; transform-origin: center; animation: fly 1.6s cubic-bezier(.3, .1, .6, 1) forwards; pointer-events: none; }
-@keyframes fly {
-  0% { transform: translate(0, 0) rotate(0); }
-  30% { transform: translate(calc(var(--dx) * .3), var(--up)) rotate(calc(var(--spin) * .35)); }
-  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); opacity: .9; }
-}
+.fly { transform-box: fill-box; transform-origin: center; pointer-events: none; }
 .tt-rule { text-align: center; max-width: 30ch; }
 .tt-note { margin-top: .6rem; font-weight: 700; color: var(--pen); }
 .tt-note.wobble { color: #B45309; }
