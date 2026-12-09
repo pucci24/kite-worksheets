@@ -1,6 +1,7 @@
-// Renders a worksheet's blocks and wires up typing, drawing, checking and choosing.
-// Every change goes out through ctx.emit(op); the app applies it to the record and
-// calls back into the controller (updateField, canvas redraw) for local and remote edits.
+// Renders a worksheet's blocks and wires up typing, drawing, checking, choosing and
+// the games. Every change goes out through ctx.emit(op); the app applies it to the
+// record and calls back into the controller (updateField, pad redraw) for local and
+// remote edits alike.
 
 import { background, figure } from './art.js';
 
@@ -15,10 +16,17 @@ const STAMPS = ['⭐', '❤️', '😀', '😢', '😠', '😟', '🌈', '☀️
 const MOODS = [{ e: '😀', t: 'Great' }, { e: '🙂', t: 'Good' }, { e: '😐', t: 'Okay' }, { e: '🙁', t: 'Not great' }, { e: '😢', t: 'Hard' }];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const THERMO = ['#7FC4EE', '#6BBBE0', '#69C08A', '#8CCB5E', '#C9CF45', '#F7C531', '#F6A93B', '#F28C28', '#EE6A3A', '#E5484D', '#D12F3E'];
+const TOWER_CATS = {
+  feelings: { name: 'Feelings', c: '#E0559A' }, me: { name: 'About me', c: '#F28C28' },
+  people: { name: 'People', c: '#2E9BDB' }, fun: { name: 'Fun', c: '#3FA45B' }, wild: { name: 'Wild card', c: '#7C5CE0' },
+};
+const TOWER_MIX = ['feelings', 'me', 'people', 'fun', 'feelings', 'me', 'people', 'fun', 'wild'];
+const DG_KIND = { feeling: 'Feeling', coping: 'Coping skill', situation: 'Situation', thing: 'Picture' };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sel = (k) => CSS.escape(k);
 const canSpeak = 'speechSynthesis' in window;
+let B = 'kid'; // age group of the worksheet being rendered
 
 export function speak(text) {
   if (!canSpeak) return;
@@ -28,6 +36,25 @@ export function speak(text) {
   speechSynthesis.speak(u);
 }
 
+// Small deterministic random generator so every device shuffles the same way.
+function rng(seed) {
+  let a = (seed >>> 0) || 1;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(list, seed) {
+  const r = rng(seed);
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
+
 const ICON = {
   speak: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   undo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 7H4V2M4.5 7A8 8 0 1 1 4 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -35,8 +62,10 @@ const ICON = {
   eraser: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 16l9-9 6 6-6 6H6z" fill="#F7A9C4" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l3-3 6 6-3 3" fill="#fff" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 20h9" stroke="#1F2B4D" stroke-width="2" stroke-linecap="round"/></svg>',
 };
 
-export const speakButton = (text) => canSpeak
-  ? `<button type="button" class="speak" data-say="${esc(text)}" aria-label="Read aloud" title="Read aloud">${ICON.speak}</button>` : '';
+export const speakButton = (text) => (canSpeak
+  ? `<button type="button" class="speak" data-say="${esc(text)}" aria-label="Read aloud" title="Read aloud">${ICON.speak}</button>` : '');
+// Little kids get every question read aloud; teens get none.
+const qSpeak = (text) => (B === 'little' && text ? speakButton(text) : '');
 
 // ── Block templates ─────────────────────────────────────────────────
 function textField(key, label, lines, placeholder, cls = '') {
@@ -45,66 +74,15 @@ function textField(key, label, lines, placeholder, cls = '') {
     ? `<textarea id="${esc(id)}" class="ruled" rows="${lines}" style="--lines:${lines}" data-k="${esc(key)}" data-kind="text" placeholder="${esc(placeholder || '')}"></textarea>`
     : `<input id="${esc(id)}" class="ruled" type="text" data-k="${esc(key)}" data-kind="text" placeholder="${esc(placeholder || '')}" autocomplete="off">`;
   return `<div class="field ${cls}" data-wrap="${esc(key)}">
-    ${label ? `<label class="q" for="${esc(id)}">${esc(label)}</label>` : ''}
+    ${label ? `<label class="q" for="${esc(id)}">${esc(label)}</label>${qSpeak(label)}` : ''}
     ${tag}<span class="lock-tag" aria-live="polite"></span></div>`;
 }
 
-const T = {
-  prompt: (b, id) => `<div class="blk prompt" data-b="${id}"><p>${esc(b.text)}</p>${speakButton(b.text)}</div>`,
+const qLabel = (text, id = '') => `<div class="q" ${id ? `id="${esc(id)}"` : ''}>${esc(text)}${qSpeak(text)}</div>`;
 
-  heading: (b, id) => `<h2 class="blk heading" data-b="${id}">${esc(b.text)}</h2>`,
-
-  text: (b, id) => `<div class="blk" data-b="${id}">${textField(b.key, b.label, b.lines || 1, b.placeholder)}</div>`,
-
-  fields: (b, id) => `<div class="blk fields" data-b="${id}" style="--cols:${b.cols || 2}">
-    ${b.items.map((it) => textField(it.key, it.label, 1, it.placeholder)).join('')}</div>`,
-
-  list: (b, id) => `<div class="blk list" data-b="${id}">
-    <div class="q">${esc(b.label)}</div>
-    <div class="list-items">${Array.from({ length: b.count }, (_, i) => {
-      const lab = b.labels?.[i] || (b.numbered ? `${i + 1}.` : '');
-      return `<div class="list-item">${lab ? `<span class="li-label">${esc(lab)}</span>` : '<span class="li-dot" aria-hidden="true"></span>'}
-        ${textField(`${b.key}.${i}`, '', 1, b.placeholder, 'inline')}</div>`;
-    }).join('')}</div></div>`,
-
-  checklist: (b, id) => `<div class="blk checklist" data-b="${id}" style="--cols:${b.cols || 2}">
-    <div class="q">${esc(b.label)}</div>
-    <div class="checks">
-      ${b.items.map((it, i) => `<label class="check">
-        <input type="checkbox" data-k="${esc(`${b.key}.${i}`)}" data-kind="check">
-        <span class="box" aria-hidden="true"></span>
-        <span class="ct">${it.e ? `<span class="ce" aria-hidden="true">${it.e}</span>` : ''}${esc(it.t)}</span></label>`).join('')}
-      ${Array.from({ length: b.own || 0 }, (_, j) => `<div class="check own">
-        <label class="own-box"><input type="checkbox" data-k="${esc(`${b.key}.oc${j}`)}" data-kind="check" aria-label="Check my own idea ${j + 1}"><span class="box" aria-hidden="true"></span></label>
-        ${textField(`${b.key}.ot${j}`, '', 1, 'My own idea', 'inline')}</div>`).join('')}
-    </div></div>`,
-
-  choice: (b, id) => `<div class="blk choice" data-b="${id}">
-    <div class="q" id="q-${esc(b.key)}">${esc(b.label)}</div>
-    <div class="chips ${b.options.some((o) => o.sub) ? 'tall' : ''}" role="group" aria-labelledby="q-${esc(b.key)}">
-      ${b.options.map((o, i) => b.multi
-        ? `<button type="button" class="chip" data-k="${esc(`${b.key}.${i}`)}" data-kind="toggle" aria-pressed="false"><span class="e" aria-hidden="true">${o.e}</span><span class="t">${esc(o.t)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</button>`
-        : `<button type="button" class="chip" data-k="${esc(b.key)}" data-kind="choice" data-v="${i}" aria-pressed="false"><span class="e" aria-hidden="true">${o.e}</span><span class="t">${esc(o.t)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</button>`).join('')}
-    </div></div>`,
-
-  scale: (b, id) => {
-    const vals = [];
-    for (let v = b.min; v <= b.max; v++) vals.push(v);
-    const ends = b.ends ? `<div class="scale-ends"><span>${esc(b.ends[0])}</span><span>${esc(b.ends[1])}</span></div>` : '';
-    if (b.style === 'thermo') {
-      return `<div class="blk scale" data-b="${id}"><div class="q" id="q-${esc(b.key)}">${esc(b.label)}</div>
-        <div class="thermo" role="group" aria-labelledby="q-${esc(b.key)}">
-          <span class="bulb" data-bulb="${esc(b.key)}" aria-hidden="true"></span>
-          <div class="tube">${vals.map((v, i) => `<button type="button" class="seg" style="--c:${THERMO[Math.round(i * (THERMO.length - 1) / (vals.length - 1))]}" data-k="${esc(b.key)}" data-kind="scale" data-v="${v}" aria-pressed="false" aria-label="${v}"><span>${v}</span></button>`).join('')}</div>
-        </div>${ends}</div>`;
-    }
-    return `<div class="blk scale" data-b="${id}"><div class="q" id="q-${esc(b.key)}">${esc(b.label)}</div>
-      <div class="dots" role="group" aria-labelledby="q-${esc(b.key)}">${vals.map((v) => `<button type="button" class="dot" data-k="${esc(b.key)}" data-kind="scale" data-v="${v}" aria-pressed="false">${v}</button>`).join('')}</div>${ends}</div>`;
-  },
-
-  draw: (b, id) => `<div class="blk draw" data-b="${id}" data-canvas="${esc(b.key)}">
-    <div class="q">${esc(b.label)}</div>
-    <div class="stage" style="aspect-ratio:${b.aspect}">${background(b.bg, b.aspect)}<canvas aria-label="${esc(b.label)} drawing area" role="img"></canvas></div>
+function drawArea(key, aspect, bg, label) {
+  return `<div class="draw-area" data-canvas="${esc(key)}" data-aspect="${aspect}">
+    <div class="stage" style="aspect-ratio:${aspect}">${background(bg, aspect)}<canvas aria-label="${esc(label)} drawing area" role="img"></canvas></div>
     <div class="tools">
       <div class="crayon-box" role="group" aria-label="Crayon color">
         ${CRAYONS.map((c) => `<button type="button" class="crayon" style="--c:${c.c}" data-color="${c.c}" aria-pressed="false" aria-label="${c.n}" title="${c.n}"><span></span></button>`).join('')}
@@ -121,34 +99,112 @@ const T = {
       <div class="clear-confirm" hidden>Clear the whole drawing? <button type="button" class="btn small danger" data-act="clear-yes">Clear</button> <button type="button" class="btn small" data-act="clear-no">Keep it</button></div>
     </div>
     <div class="stamp-tray" hidden role="group" aria-label="Pick a sticker">${STAMPS.map((s, i) => `<button type="button" class="stamp" data-stamp="${s}" aria-pressed="${i === 0}">${s}</button>`).join('')}</div>
-  </div>`,
+  </div>`;
+}
+
+const T = {
+  prompt: (b, id) => `<div class="blk prompt" data-b="${id}"><p>${esc(b.text)}</p>${B === 'teen' ? '' : speakButton(b.text)}</div>`,
+
+  heading: (b, id) => `<h2 class="blk heading" data-b="${id}">${esc(b.text)}</h2>`,
+
+  callout: (b, id) => `<div class="blk callout ${esc(b.tone || 'info')}" data-b="${id}" role="note"><p>${esc(b.text)}</p></div>`,
+
+  text: (b, id) => `<div class="blk" data-b="${id}">${textField(b.key, b.label, b.lines || 1, b.placeholder)}</div>`,
+
+  fields: (b, id) => `<div class="blk fields" data-b="${id}" style="--cols:${b.cols || 2}">
+    ${b.items.map((it) => textField(it.key, it.label, 1, it.placeholder)).join('')}</div>`,
+
+  list: (b, id) => `<div class="blk list" data-b="${id}">
+    ${qLabel(b.label)}
+    <div class="list-items">${Array.from({ length: b.count }, (_, i) => {
+      const lab = b.labels?.[i] || (b.numbered ? `${i + 1}.` : '');
+      return `<div class="list-item">${lab ? `<span class="li-label">${esc(lab)}</span>` : '<span class="li-dot" aria-hidden="true"></span>'}
+        ${textField(`${b.key}.${i}`, '', 1, b.placeholder, 'inline')}</div>`;
+    }).join('')}</div></div>`,
+
+  checklist: (b, id) => `<div class="blk checklist" data-b="${id}" style="--cols:${b.cols || 2}">
+    ${qLabel(b.label)}
+    <div class="checks">
+      ${b.items.map((it, i) => `<label class="check">
+        <input type="checkbox" data-k="${esc(`${b.key}.${i}`)}" data-kind="check">
+        <span class="box" aria-hidden="true"></span>
+        <span class="ct">${it.e ? `<span class="ce" aria-hidden="true">${it.e}</span>` : ''}${esc(it.t)}</span></label>`).join('')}
+      ${Array.from({ length: b.own || 0 }, (_, j) => `<div class="check own">
+        <label class="own-box"><input type="checkbox" data-k="${esc(`${b.key}.oc${j}`)}" data-kind="check" aria-label="Check my own idea ${j + 1}"><span class="box" aria-hidden="true"></span></label>
+        ${textField(`${b.key}.ot${j}`, '', 1, 'My own idea', 'inline')}</div>`).join('')}
+    </div></div>`,
+
+  choice: (b, id) => `<div class="blk choice" data-b="${id}">
+    ${qLabel(b.label, `q-${b.key}`)}
+    <div class="chips ${b.options.some((o) => o.sub) ? 'tall' : ''}" role="group" aria-labelledby="q-${esc(b.key)}">
+      ${b.options.map((o, i) => {
+        const inner = `<span class="e" aria-hidden="true">${o.e}</span><span class="t">${esc(o.t)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}`;
+        return b.multi
+          ? `<button type="button" class="chip" data-k="${esc(`${b.key}.${i}`)}" data-kind="toggle" aria-pressed="false">${inner}</button>`
+          : `<button type="button" class="chip" data-k="${esc(b.key)}" data-kind="choice" data-v="${i}" aria-pressed="false">${inner}</button>`;
+      }).join('')}
+    </div></div>`,
+
+  sort: (b, id) => `<div class="blk sort" data-b="${id}">
+    ${qLabel(b.label)}
+    <div class="sort-rows">${b.items.map((text, i) => `<div class="sort-row" role="group" aria-label="${esc(text)}">
+      <span class="sort-text">${esc(text)}${qSpeak(text)}</span>
+      <span class="sort-opts">${b.options.map((o, j) => `<button type="button" class="sort-opt" data-k="${esc(`${b.key}.${i}`)}" data-kind="choice" data-v="${j}" aria-pressed="false"><span aria-hidden="true">${o.e}</span> ${esc(o.t)}</button>`).join('')}</span>
+    </div>`).join('')}</div></div>`,
+
+  bingo: (b, id) => `<div class="blk bingo" data-b="${id}" data-bingo="${esc(b.key)}" data-cols="${b.cols}">
+    ${qLabel(b.label)}
+    <div class="bingo-grid" style="--cols:${b.cols}">${b.items.map((it, i) => `<button type="button" class="bingo-cell" data-k="${esc(`${b.key}.${i}`)}" data-kind="toggle" aria-pressed="false"><span class="e" aria-hidden="true">${it.e}</span><span class="t">${esc(it.t)}</span></button>`).join('')}</div>
+    <p class="bingo-win" aria-live="polite"></p></div>`,
+
+  scale: (b, id) => {
+    const ends = b.ends ? `<div class="scale-ends"><span>${esc(b.ends[0])}</span><span>${esc(b.ends[1])}</span></div>` : '';
+    if (B === 'little') {
+      // Little kids: five bubbles that grow, instead of numbers.
+      return `<div class="blk scale" data-b="${id}">${qLabel(b.label, `q-${b.key}`)}
+        <div class="bubbles" role="group" aria-labelledby="q-${esc(b.key)}">${[1, 2, 3, 4, 5].map((v) => `<button type="button" class="bubble" style="--s:${26 + v * 11}px" data-k="${esc(b.key)}" data-kind="scale" data-v="${v}" aria-pressed="false" aria-label="${v} of 5"></button>`).join('')}</div>${ends}</div>`;
+    }
+    const vals = [];
+    for (let v = b.min; v <= b.max; v++) vals.push(v);
+    if (b.style === 'thermo') {
+      return `<div class="blk scale" data-b="${id}">${qLabel(b.label, `q-${b.key}`)}
+        <div class="thermo" role="group" aria-labelledby="q-${esc(b.key)}">
+          <span class="bulb" data-bulb="${esc(b.key)}" aria-hidden="true"></span>
+          <div class="tube">${vals.map((v, i) => `<button type="button" class="seg" style="--c:${THERMO[Math.round(i * (THERMO.length - 1) / (vals.length - 1))]}" data-k="${esc(b.key)}" data-kind="scale" data-v="${v}" aria-pressed="false" aria-label="${v}"><span>${v}</span></button>`).join('')}</div>
+        </div>${ends}</div>`;
+    }
+    return `<div class="blk scale" data-b="${id}">${qLabel(b.label, `q-${b.key}`)}
+      <div class="dots" role="group" aria-labelledby="q-${esc(b.key)}">${vals.map((v) => `<button type="button" class="dot" data-k="${esc(b.key)}" data-kind="scale" data-v="${v}" aria-pressed="false">${v}</button>`).join('')}</div>${ends}</div>`;
+  },
+
+  draw: (b, id) => `<div class="blk draw" data-b="${id}">${qLabel(b.label)}${drawArea(b.key, b.aspect, b.bg, b.label)}</div>`,
 
   table: (b, id) => {
     const rows = Array.from({ length: b.rows }, (_, r) => r);
     const order = b.ladder ? rows.slice().reverse() : rows;
     const tmpl = (b.ladder ? '3.2rem ' : '') + b.cols.map((c) => (c.type === 'text' ? 'minmax(8rem, 1fr)' : '6.5rem')).join(' ');
     return `<div class="blk table ${b.ladder ? 'ladder' : ''}" data-b="${id}">
-      <div class="q">${esc(b.label)}</div>
+      ${qLabel(b.label)}
       <div class="tbl-scroll"><div class="tbl" style="grid-template-columns:${tmpl}" role="table">
         <div class="tr th" role="row">${b.ladder ? '<span role="columnheader" class="rung-h">Step</span>' : ''}${b.cols.map((c) => `<span role="columnheader">${esc(c.t)}</span>`).join('')}</div>
         ${order.map((r) => `<div class="tr" role="row">${b.ladder ? `<span class="rung" role="cell">${r + 1}</span>` : ''}${b.cols.map((c, ci) => {
           const k = `${b.key}.${r}.${ci}`;
           if (c.type === 'check') return `<span role="cell" class="td center"><label class="check solo"><input type="checkbox" data-k="${esc(k)}" data-kind="check" aria-label="${esc(c.t)}, row ${r + 1}"><span class="box" aria-hidden="true"></span></label></span>`;
           const num = c.type === 'num';
-          return `<span role="cell" class="td"><span class="field inline" data-wrap="${esc(k)}"><input class="ruled ${num ? 'num' : ''}" type="text" ${num ? 'inputmode="numeric" maxlength="2"' : ''} data-k="${esc(k)}" data-kind="text" aria-label="${esc(c.t)}, row ${r + 1}" autocomplete="off"><span class="lock-tag"></span></span></span>`;
+          return `<span role="cell" class="td"><span class="field inline" data-wrap="${esc(k)}"><input class="ruled ${num ? 'num' : ''}" type="text" ${num ? 'inputmode="numeric" maxlength="3"' : ''} data-k="${esc(k)}" data-kind="text" aria-label="${esc(c.t)}, row ${r + 1}" autocomplete="off"><span class="lock-tag"></span></span></span>`;
         }).join('')}</div>`).join('')}
       </div></div></div>`;
   },
 
   row: (b, id) => `<div class="blk-row" data-b="${id}">${b.blocks.map((c, j) => render(c, `${id}.${j}`)).join('')}</div>`,
 
-  moodweek: (b, id) => `<div class="blk moodweek" data-b="${id}"><div class="q">${esc(b.label)}</div>
+  moodweek: (b, id) => `<div class="blk moodweek" data-b="${id}">${qLabel(b.label)}
     <div class="mw" role="table">
       ${DAYS.map((d, di) => `<div class="mw-row" role="row"><span class="mw-day" role="rowheader">${d}</span>
         <span class="mw-faces" role="group" aria-label="${d}">${MOODS.map((m, mi) => `<button type="button" class="face" data-k="${esc(`${b.key}.${di}`)}" data-kind="choice" data-v="${mi}" aria-pressed="false" aria-label="${m.t}" title="${m.t}">${m.e}</button>`).join('')}</span></div>`).join('')}
     </div></div>`,
 
-  breathe: (b, id) => `<div class="blk breathe" data-b="${id}">
+  breathe: (b, id) => `<div class="blk breathe" data-b="${id}" data-rounds="${b.rounds || 5}">
     <div class="balloon-wrap"><svg class="balloon" viewBox="0 0 120 160" aria-hidden="true">
       <path d="M60,8 C92,8 108,36 108,62 C108,96 82,118 64,124 L60,124 C40,118 12,96 12,62 C12,36 28,8 60,8 Z" fill="#E0559A" stroke="#1F2B4D" stroke-width="3"/>
       <path d="M38,34 C30,42 28,52 29,60" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
@@ -161,6 +217,30 @@ const T = {
     </div></div>`,
 
   figure: (b, id) => `<div class="blk figure" data-b="${id}">${figure(b.art)}</div>`,
+
+  drawguess: (b, id) => `<div class="blk game dg" data-b="${id}" data-game="drawguess" data-key="${esc(b.key)}">
+    <div class="game-bar"><p class="game-status" aria-live="polite"></p><div class="game-actions"></div></div>
+    <div class="dg-card"></div>
+    ${drawArea(`${b.key}.canvas`, 1.5, 'blank', 'Draw and guess')}
+    ${textField(`${b.key}.guess`, B === 'teen' ? 'Guess' : 'Your guess', 1, 'Type a guess')}
+  </div>`,
+
+  tower: (b, id) => `<div class="blk game tt" data-b="${id}" data-game="tower" data-key="${esc(b.key)}">
+    <div class="tt-wrap">
+      <div class="tower-col"><div class="tower" role="group" aria-label="Tower blocks"></div><div class="tower-base" aria-hidden="true"></div></div>
+      <div class="tt-side">
+        <div class="tt-card" aria-live="polite"></div>
+        <ul class="tt-legend">${Object.values(TOWER_CATS).map((c) => `<li><span style="--c:${c.c}"></span>${c.name}</li>`).join('')}</ul>
+        <div class="game-actions"></div>
+      </div>
+    </div>
+  </div>`,
+
+  match: (b, id) => `<div class="blk game fm" data-b="${id}" data-game="match" data-key="${esc(b.key)}">
+    <div class="game-bar"><p class="game-status" aria-live="polite"></p><div class="game-actions"><button type="button" class="btn small" data-g="new">New game</button></div></div>
+    <div class="fm-grid" style="--cols:${b.pairs.length * 2 > 12 ? 4 : b.pairs.length * 2 > 9 ? 4 : 3}"></div>
+    <p class="fm-prompt" aria-live="polite"></p>
+  </div>`,
 };
 
 function render(b, id) {
@@ -261,7 +341,7 @@ class DrawPad {
         this.ctx.emit({ type: 'stamp', canvas: this.key, stroke: { id, by: this.ctx.me.id, s: this.stampChar, x, y, size: STAMP_SIZES[this.size] } });
         return;
       }
-      cv.setPointerCapture(e.pointerId);
+      cv.setPointerCapture?.(e.pointerId);
       const eraser = this.tool === 'eraser';
       this.cur = { id, pointer: e.pointerId };
       this.ctx.emit({
@@ -300,7 +380,7 @@ class DrawPad {
       this.stage.dataset.tool = t;
       setColor(this.color);
     };
-    crayons.forEach((b) => b.addEventListener('click', () => { this.tool = 'pen'; setTool('pen'); setColor(b.dataset.color); }));
+    crayons.forEach((b) => b.addEventListener('click', () => { setTool('pen'); setColor(b.dataset.color); }));
     r.querySelectorAll('[data-size]').forEach((b) => b.addEventListener('click', () => {
       this.size = +b.dataset.size;
       r.querySelectorAll('[data-size]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -334,6 +414,7 @@ function bindBreathe(root) {
   const say = root.querySelector('.breathe-say');
   const count = root.querySelector('.breathe-count');
   const balloon = root.querySelector('.balloon');
+  const ROUNDS = +root.dataset.rounds || 5;
   let timers = [];
   let running = false;
   const stop = (msg) => {
@@ -344,7 +425,7 @@ function bindBreathe(root) {
     say.textContent = msg || 'Press start, then breathe along with the balloon.';
     count.textContent = '';
   };
-  const IN = 4; const OUT = 6; const ROUNDS = 5;
+  const IN = 4; const OUT = 6;
   const run = () => {
     running = true; btn.textContent = 'Stop';
     let t = 0;
@@ -356,31 +437,309 @@ function bindBreathe(root) {
       for (let i = 1; i <= IN; i++) timers.push(setTimeout(() => { count.textContent = String(i); }, t + (i - 1) * 1000));
       t += IN * 1000;
       timers.push(setTimeout(() => {
-        say.textContent = 'Blow out slowly, like letting air out of a balloon…';
+        say.textContent = 'Breathe out slowly, like letting air out of a balloon…';
         balloon.style.transitionDuration = `${OUT}s`; balloon.style.transform = 'scale(.62)';
       }, t));
       for (let i = OUT; i >= 1; i--) timers.push(setTimeout(() => { count.textContent = String(i); }, t + (OUT - i) * 1000));
       t += OUT * 1000;
     }
-    timers.push(setTimeout(() => stop('Nice breathing! Five balloons. How does your body feel?'), t));
+    timers.push(setTimeout(() => stop(`Nice breathing! ${ROUNDS} slow breaths. How does your body feel?`), t));
   };
   balloon.style.transform = 'scale(.62)';
   btn.addEventListener('click', () => (running ? stop() : run()));
   return () => timers.forEach(clearTimeout);
 }
 
+// ── Games ───────────────────────────────────────────────────────────
+// Game state lives in ordinary fields under the game's key, so it syncs and saves
+// like any answer. Each game re-renders from the record when its fields change.
+
+function gameDrawGuess(el, b, ctx, set) {
+  const key = b.key;
+  const statusEl = el.querySelector('.game-status');
+  const actions = el.querySelector('.game-actions');
+  const cardEl = el.querySelector('.dg-card');
+  let peeking = false;
+  const f = () => ctx.rec().fields;
+
+  const nextRound = () => {
+    const fields = f();
+    const round = fields[`${key}.round`] || 0;
+    const ids = ctx.peers().map((p) => p.id);
+    const cur = fields[`${key}.drawer`];
+    let drawer = ctx.me.id;
+    if (round > 0 && ids.length > 1) drawer = ids[(Math.max(0, ids.indexOf(cur)) + 1) % ids.length];
+    let card;
+    do { card = Math.floor(Math.random() * b.deck.length); } while (b.deck.length > 1 && card === fields[`${key}.card`]);
+    ctx.emit({ type: 'clear', canvas: `${key}.canvas` });
+    set(`${key}.guess`, null);
+    set(`${key}.shown`, false);
+    set(`${key}.drawer`, drawer);
+    set(`${key}.card`, card);
+    set(`${key}.round`, round + 1);
+  };
+
+  el.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-g]');
+    if (!t) return;
+    if (t.dataset.g === 'start' || t.dataset.g === 'next') nextRound();
+    else if (t.dataset.g === 'show') set(`${key}.shown`, true);
+    else if (t.dataset.g === 'peek') { peeking = !peeking; renderNow(); }
+  });
+
+  function renderNow() {
+    const fields = f();
+    const round = fields[`${key}.round`] || 0;
+    const card = b.deck[fields[`${key}.card`]];
+    const drawer = fields[`${key}.drawer`];
+    const shown = !!fields[`${key}.shown`];
+    const peers = ctx.peers();
+    const solo = peers.length < 2;
+    const iDraw = solo || drawer === ctx.me.id;
+    const drawerName = peers.find((p) => p.id === drawer)?.name || 'The drawer';
+    if (!round || !card) {
+      statusEl.textContent = 'Draw a secret card to start.';
+      actions.innerHTML = '<button type="button" class="btn primary small" data-g="start">Draw a card</button>';
+      cardEl.innerHTML = '';
+      return;
+    }
+    statusEl.textContent = solo ? `Round ${round}. Take turns drawing.` : iDraw ? `Round ${round}: you’re drawing.` : `Round ${round}: ${drawerName} is drawing.`;
+    actions.innerHTML = shown
+      ? '<button type="button" class="btn primary small" data-g="next">Next round</button>'
+      : '<button type="button" class="btn small" data-g="show">Show the answer</button>';
+    if (shown) {
+      const prompt = (b.prompts?.[card.k] || '').replaceAll('{w}', card.w.toLowerCase());
+      cardEl.innerHTML = `<div class="dg-reveal"><span class="dg-kind">${esc(DG_KIND[card.k] || 'Card')}</span>
+        <strong class="dg-word">${esc(card.w)}</strong>
+        ${prompt ? `<p class="dg-talk">${esc(prompt)}${B === 'teen' ? '' : speakButton(prompt)}</p>` : ''}</div>`;
+    } else if (iDraw) {
+      const visible = solo ? peeking : true;
+      cardEl.innerHTML = `<div class="dg-secret mine"><span class="dg-kind">Your secret card</span>
+        ${visible ? `<strong class="dg-word">${esc(card.w)}</strong>` : '<strong class="dg-word hidden-word">• • • • •</strong>'}
+        ${solo ? `<button type="button" class="btn small" data-g="peek" aria-pressed="${peeking}">${peeking ? 'Hide card' : 'Peek at card'}</button>` : ''}
+        <span class="hint">Draw it without words or letters.</span></div>`;
+    } else {
+      cardEl.innerHTML = `<div class="dg-secret"><span class="dg-kind">Secret card</span><strong class="dg-word">🤫</strong>
+        <span class="hint">${esc(drawerName)} has a secret card. What are they drawing?</span></div>`;
+    }
+  }
+  let raf = 0;
+  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
+  return { render: renderSoon, renderNow, onField: (k) => { if (k === `${key}.round`) peeking = false; renderSoon(); } };
+}
+
+function gameTower(el, b, ctx, set) {
+  const key = b.key;
+  const N = 18;
+  const towerEl = el.querySelector('.tower');
+  const cardEl = el.querySelector('.tt-card');
+  const actions = el.querySelector('.game-actions');
+  const f = () => ctx.rec().fields;
+
+  function layout(seed) {
+    const r = rng(seed);
+    const cats = Array.from({ length: N }, () => TOWER_MIX[Math.floor(r() * TOWER_MIX.length)]);
+    const decks = {};
+    Object.keys(b.questions).forEach((c, i) => { decks[c] = shuffle(b.questions[c], seed + i * 101); });
+    const used = {};
+    return cats.map((c) => {
+      used[c] = (used[c] || 0);
+      const list = decks[c] || [];
+      const q = list.length ? list[used[c] % list.length] : '';
+      used[c]++;
+      return { cat: c, q };
+    });
+  }
+
+  el.addEventListener('click', (e) => {
+    const brick = e.target.closest('[data-brick]');
+    const fields = f();
+    if (brick) {
+      const i = +brick.dataset.brick;
+      if (fields[`${key}.fallen`] || fields[`${key}.p.${i}`]) return;
+      const pulled = Array.from({ length: N }, (_, j) => !!fields[`${key}.p.${j}`]).filter(Boolean).length + 1;
+      set(`${key}.p.${i}`, true);
+      set(`${key}.last`, i);
+      const risk = pulled >= 7 ? (pulled - 6) * 0.06 : 0;
+      if (Math.random() < risk) set(`${key}.fallen`, true);
+      return;
+    }
+    const g = e.target.closest('[data-g]');
+    if (g?.dataset.g === 'rebuild') {
+      for (let j = 0; j < N; j++) if (fields[`${key}.p.${j}`]) set(`${key}.p.${j}`, false);
+      set(`${key}.last`, null);
+      set(`${key}.fallen`, false);
+      set(`${key}.seed`, newSeed());
+    }
+  });
+
+  function renderNow() {
+    const fields = f();
+    const seed = fields[`${key}.seed`] || 1;
+    const blocks = layout(seed);
+    const fallen = !!fields[`${key}.fallen`];
+    const pulled = blocks.map((_, i) => !!fields[`${key}.p.${i}`]);
+    const count = pulled.filter(Boolean).length;
+    let html = '';
+    for (let row = N / 3 - 1; row >= 0; row--) {
+      html += `<div class="tt-row ${row % 2 ? 'odd' : ''}">`;
+      for (let k = 0; k < 3; k++) {
+        const i = row * 3 + k;
+        const c = TOWER_CATS[blocks[i].cat];
+        html += pulled[i]
+          ? `<span class="brick gone" aria-hidden="true"></span>`
+          : `<button type="button" class="brick" style="--c:${c.c};--i:${i}" data-brick="${i}" aria-label="Pull a ${c.name.toLowerCase()} block" ${fallen ? 'disabled' : ''}></button>`;
+      }
+      html += '</div>';
+    }
+    towerEl.innerHTML = html;
+    towerEl.classList.toggle('fallen', fallen);
+    towerEl.style.setProperty('--wobble', `${(count % 2 ? 1 : -1) * Math.min(count, 14) * 0.25}deg`);
+    const last = fields[`${key}.last`];
+    if (last != null && blocks[last]) {
+      const c = TOWER_CATS[blocks[last].cat];
+      cardEl.innerHTML = `<span class="tt-cat" style="--c:${c.c}">${c.name}</span><p class="tt-q">${esc(blocks[last].q)}</p>${B === 'teen' ? '' : speakButton(blocks[last].q)}
+        ${fallen ? '<p class="tt-crash">Crash! The tower fell. Answer the last question, then rebuild.</p>' : ''}`;
+    } else {
+      cardEl.innerHTML = `<p class="tt-q muted">Tap any block to pull it out and read its question.</p>`;
+    }
+    actions.innerHTML = `<button type="button" class="btn small ${fallen ? 'primary' : ''}" data-g="rebuild">${fallen ? 'Rebuild the tower' : 'Start over'}</button>
+      <span class="hint">${count} of ${N} pulled</span>`;
+  }
+  let raf = 0;
+  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
+  return { render: renderSoon, renderNow, onField: renderSoon };
+}
+
+function gameMatch(el, b, ctx, set) {
+  const key = b.key;
+  const grid = el.querySelector('.fm-grid');
+  const statusEl = el.querySelector('.game-status');
+  const promptEl = el.querySelector('.fm-prompt');
+  const n = b.pairs.length * 2;
+  const f = () => ctx.rec().fields;
+  let flipBack = null;
+  const order = (seed) => shuffle(Array.from({ length: n }, (_, i) => i), seed);
+  const pairOf = (card) => Math.floor(card / 2);
+
+  el.addEventListener('click', (e) => {
+    const fields = f();
+    const g = e.target.closest('[data-g]');
+    if (g?.dataset.g === 'new') {
+      clearTimeout(flipBack);
+      for (let p = 0; p < n; p++) {
+        if (fields[`${key}.f.${p}`]) set(`${key}.f.${p}`, false);
+        if (fields[`${key}.m.${p}`]) set(`${key}.m.${p}`, false);
+      }
+      set(`${key}.last`, null);
+      set(`${key}.moves`, null);
+      set(`${key}.seed`, newSeed());
+      return;
+    }
+    const cardBtn = e.target.closest('[data-pos]');
+    if (!cardBtn) return;
+    const pos = +cardBtn.dataset.pos;
+    if (fields[`${key}.m.${pos}`] || fields[`${key}.f.${pos}`]) return;
+    const up = [];
+    for (let p = 0; p < n; p++) if (fields[`${key}.f.${p}`] && !fields[`${key}.m.${p}`]) up.push(p);
+    if (up.length >= 2) return;
+    set(`${key}.f.${pos}`, true);
+    if (up.length === 1) {
+      const deck = order(fields[`${key}.seed`] || 7);
+      const other = up[0];
+      set(`${key}.moves`, (fields[`${key}.moves`] || 0) + 1);
+      if (pairOf(deck[other]) === pairOf(deck[pos])) {
+        set(`${key}.m.${other}`, true);
+        set(`${key}.m.${pos}`, true);
+        set(`${key}.last`, pairOf(deck[pos]));
+      } else {
+        flipBack = setTimeout(() => {
+          const now = f();
+          if (!now[`${key}.m.${pos}`]) set(`${key}.f.${pos}`, false);
+          if (!now[`${key}.m.${other}`]) set(`${key}.f.${other}`, false);
+        }, 1000);
+      }
+    }
+  });
+
+  function face(card) {
+    const pair = b.pairs[pairOf(card)];
+    const side = card % 2 ? pair.b : pair.a;
+    if (B === 'little') return `<span class="fm-emoji">${esc(side)}</span><span class="fm-label">${esc(pair.t)}</span>`;
+    if (B === 'teen') return card % 2 ? `<span class="fm-def">${esc(side)}</span>` : `<span class="fm-word">${esc(side)}</span>`;
+    return card % 2 ? `<span class="fm-word">${esc(side)}</span>` : `<span class="fm-emoji">${esc(side)}</span>`;
+  }
+
+  function renderNow() {
+    const fields = f();
+    const deck = order(fields[`${key}.seed`] || 7);
+    let matched = 0;
+    grid.innerHTML = deck.map((card, pos) => {
+      const isUp = !!fields[`${key}.f.${pos}`];
+      const isMatched = !!fields[`${key}.m.${pos}`];
+      if (isMatched) matched++;
+      const label = isUp || isMatched ? `Card: ${b.pairs[pairOf(card)].t}` : `Card ${pos + 1}, face down`;
+      return `<button type="button" class="fm-card ${isUp || isMatched ? 'up' : ''} ${isMatched ? 'matched' : ''}" data-pos="${pos}" aria-label="${esc(label)}">
+        <span class="fm-inner"><span class="fm-back" aria-hidden="true"></span><span class="fm-front">${isUp || isMatched ? face(card) : ''}</span></span></button>`;
+    }).join('');
+    const moves = fields[`${key}.moves`] || 0;
+    const done = matched === n;
+    statusEl.textContent = done ? `All matched in ${moves} turns!` : `${matched / 2} of ${b.pairs.length} pairs found`;
+    const last = fields[`${key}.last`];
+    promptEl.innerHTML = last != null && b.prompt
+      ? `${esc(b.prompt.replaceAll('{t}', b.pairs[last].t.toLowerCase()))}${B === 'teen' ? '' : speakButton(b.prompt.replaceAll('{t}', b.pairs[last].t.toLowerCase()))}` : '';
+  }
+  let raf = 0;
+  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
+  return { render: renderSoon, renderNow, onField: renderSoon };
+}
+
+const GAMES = { drawguess: gameDrawGuess, tower: gameTower, match: gameMatch };
+
 // ── Public: render a worksheet into a container ─────────────────────
 export function renderWorksheet(host, ws, ctx) {
-  // ctx: { rec: () => record, me: {id,color,name}, emit(op), onFocus(key|null) }
+  // ws: a worksheet already resolved for one age group (sheetFor)
+  // ctx: { rec: () => record, me: {id,color,name}, emit(op), onFocus(key|null), peers() }
+  B = ws.band || 'kid';
   host.innerHTML = ws.blocks.map((b, i) => render(b, String(i))).join('');
+  host.dataset.age = B;
   const pads = new Map();
   const cleanups = [];
+  const watchers = []; // { prefix, fn }
+  const set = (key, value) => ctx.emit({ type: 'field', key, value });
 
   host.querySelectorAll('[data-canvas]').forEach((el) => {
-    const b = findBlock(ws.blocks, el.dataset.canvas);
-    pads.set(el.dataset.canvas, new DrawPad(el, el.dataset.canvas, b.aspect, ctx));
+    pads.set(el.dataset.canvas, new DrawPad(el, el.dataset.canvas, +el.dataset.aspect, ctx));
   });
   host.querySelectorAll('.breathe').forEach((el) => cleanups.push(bindBreathe(el)));
+
+  const games = [];
+  host.querySelectorAll('[data-game]').forEach((el) => {
+    const b = findBlock(ws.blocks, el.dataset.key);
+    const g = GAMES[el.dataset.game](el, b, ctx, set);
+    games.push(g);
+    watchers.push({ prefix: `${b.key}.`, fn: g.onField });
+    g.renderNow();
+  });
+
+  host.querySelectorAll('[data-bingo]').forEach((el) => {
+    const key = el.dataset.bingo;
+    const cols = +el.dataset.cols;
+    const winEl = el.querySelector('.bingo-win');
+    const check = () => {
+      const fl = ctx.rec().fields;
+      const on = (r, c) => !!fl[`${key}.${r * cols + c}`];
+      let lines = 0;
+      for (let r = 0; r < cols; r++) if ([...Array(cols).keys()].every((c) => on(r, c))) lines++;
+      for (let c = 0; c < cols; c++) if ([...Array(cols).keys()].every((r) => on(r, c))) lines++;
+      if ([...Array(cols).keys()].every((i) => on(i, i))) lines++;
+      if ([...Array(cols).keys()].every((i) => on(i, cols - 1 - i))) lines++;
+      el.classList.toggle('won', lines > 0);
+      winEl.textContent = lines ? `Bingo!${lines > 1 ? ` ${lines} lines!` : ''}` : '';
+    };
+    watchers.push({ prefix: `${key}.`, fn: check });
+    check();
+  });
 
   host.addEventListener('click', (e) => {
     const say = e.target.closest('[data-say]');
@@ -404,7 +763,7 @@ export function renderWorksheet(host, ws, ctx) {
 
   host.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.kind === 'text') { autosize(el); ctx.emit({ type: 'field', key: el.dataset.k, value: el.value }); }
+    if (el.dataset.kind === 'text') { autosize(el); ctx.emit({ type: 'field', key: el.dataset.k, value: el.value, typing: true }); }
   });
   host.addEventListener('change', (e) => {
     const el = e.target;
@@ -414,8 +773,7 @@ export function renderWorksheet(host, ws, ctx) {
   host.addEventListener('focusout', (e) => { if (e.target.dataset?.kind === 'text') ctx.onFocus(null); });
 
   function updateField(key, value) {
-    const els = host.querySelectorAll(`[data-k="${sel(key)}"]`);
-    els.forEach((el) => {
+    host.querySelectorAll(`[data-k="${sel(key)}"]`).forEach((el) => {
       const kind = el.dataset.kind;
       if (kind === 'text') {
         if (document.activeElement !== el) { el.value = value ?? ''; autosize(el); }
@@ -434,6 +792,7 @@ export function renderWorksheet(host, ws, ctx) {
       const seg = host.querySelector(`.seg[data-k="${sel(key)}"][aria-pressed="true"]`);
       bulb.style.background = seg ? seg.style.getPropertyValue('--c') : '';
     }
+    for (const w of watchers) if (key.startsWith(w.prefix)) w.fn(key);
   }
 
   function setLock(key, peer) {
@@ -463,6 +822,7 @@ export function renderWorksheet(host, ws, ctx) {
     setLock,
     pad: (key) => pads.get(key),
     redrawAll: () => pads.forEach((p) => p.redraw()),
+    refreshGames: () => games.forEach((g) => g.render()),
     destroy: () => { pads.forEach((p) => p.destroy()); cleanups.forEach((f) => f()); },
   };
 }

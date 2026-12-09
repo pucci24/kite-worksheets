@@ -1,4 +1,5 @@
-import { WORKSHEETS, CATEGORIES, byId, catById } from './worksheets.js';
+import { WORKSHEETS, CATEGORIES, BANDS, byId, catById, bandById, sheetFor, bestBand, offers, bandsOf, agesText } from './worksheets.js';
+import { TRACKS } from './plans.js';
 import { store, uid } from './store.js';
 import { HostSession, GuestSession, normalizeCode, formatCode, checkConnection } from './live.js';
 import { renderWorksheet, esc, speakButton, speak } from './widgets.js';
@@ -29,6 +30,7 @@ const S = {
   focus: new Map(),      // peerId -> { ws, key } (soft locks on text fields)
   cursors: new Map(),    // peerId -> element
   liveAllowed: false,
+  showAllAges: false,
   g: null,               // guest state
 };
 let routeToken = 0;
@@ -175,6 +177,7 @@ function refreshLive() {
   $app.querySelectorAll('[data-presence]').forEach((p) => { p.innerHTML = presenceHTML(); });
   const list = $layer.querySelector('[data-peerlist]');
   if (list) list.innerHTML = peerListHTML();
+  S.view?.ctl?.refreshGames?.();
 }
 
 function setView(v) {
@@ -196,6 +199,7 @@ function route() {
   if (parts[0] === 'kid' && parts[1]) {
     const c = store.client(parts[1]);
     if (!c) return go('#/kids');
+    if (parts[2] === 'plan') return renderPlan(c, t);
     if (parts[2] && byId[parts[2]]) return renderSheetHost(c, byId[parts[2]], t);
     return renderLibrary(c, t);
   }
@@ -214,10 +218,15 @@ function renderHome() {
         <a class="btn big primary" href="#/kids">Open my worksheets</a>
         <a class="btn big" href="#/join">Join with a code</a>
       </div>
-      <p class="fine">${WORKSHEETS.length} worksheets adapted from CBT, play therapy and mindfulness. Children’s work is saved in this browser and never uploaded.</p>
+      <p class="fine">${WORKSHEETS.length} worksheets and games for ages 4 to 17, adapted from CBT, DBT, play therapy and mindfulness. Children’s work is saved in this browser and never uploaded.</p>
     </section>
   </main>`;
 }
+
+const bandOf = (c) => (c?.band && bandById[c.band] ? c.band : 'kid');
+const bandLabel = (id) => `${bandById[id].name}, ${bandById[id].ages}`;
+// Which age-group version of a worksheet to show for this child.
+const effectiveBand = (c, ws) => bestBand(ws, store.record(c.id, ws.id).band || bandOf(c));
 
 function nametag(c, i) {
   const prog = Object.values(c.progress || {});
@@ -227,7 +236,7 @@ function nametag(c, i) {
   return `<a class="nametag" href="#/kid/${c.id}" style="--tag:${TAG_COLORS[i % TAG_COLORS.length]};--r:${rot(c.id)}deg">
     <span class="nt-hello">Hello, my name is</span>
     <span class="nt-body"><span class="nt-avatar" aria-hidden="true">${c.avatar}</span><span class="nt-name">${esc(c.name)}</span></span>
-    <span class="nt-meta">${meta}</span></a>`;
+    <span class="nt-meta">${esc(bandLabel(bandOf(c)))}<br>${meta}</span></a>`;
 }
 
 function renderKids() {
@@ -245,11 +254,17 @@ function renderKids() {
 
 function childDialog(existing) {
   const pick = existing?.avatar || KID_AVATARS[Math.floor(Math.random() * KID_AVATARS.length)];
+  const band = bandOf(existing);
   modal(`<h2>${existing ? `Edit ${esc(existing.name)}` : 'Add a child'}</h2>
     <form class="stack" data-childform>
       <label class="lbl" for="cname">First name or nickname</label>
       <input id="cname" class="input" name="name" maxlength="30" required autocomplete="off" value="${esc(existing?.name || '')}" autofocus>
       <p class="hint">Avoid full names. This name is shown to anyone who joins a live session.</p>
+      <fieldset class="bands"><legend class="lbl">Age group</legend>
+        <div class="band-opts">${BANDS.map((b) => `<label class="band-opt"><input type="radio" name="band" value="${b.id}" ${b.id === band ? 'checked' : ''}>
+          <span><strong>${b.name}</strong><small>Ages ${b.ages}</small></span></label>`).join('')}</div>
+        <p class="hint">Sets the wording and activities to fit the child’s age. You can switch any single worksheet too.</p>
+      </fieldset>
       <fieldset class="avatars"><legend class="lbl">Pick a buddy</legend>${avatarPicker(KID_AVATARS, pick, 'avatar')}</fieldset>
       <div class="row-end">
         ${existing ? '<button type="button" class="btn danger push-left" data-delchild>Delete</button>' : ''}
@@ -263,9 +278,11 @@ function childDialog(existing) {
       const name = String(fd.get('name') || '').trim();
       if (!name) return;
       const avatar = String(fd.get('avatar') || pick);
+      const chosen = bandById[fd.get('band')] ? String(fd.get('band')) : 'kid';
       close();
-      if (existing) { await store.updateClient(existing.id, { name, avatar }); route(); } else {
+      if (existing) { await store.updateClient(existing.id, { name, avatar, band: chosen }); route(); } else {
         const c = await store.addClient({ name, avatar });
+        await store.updateClient(c.id, { band: chosen });
         go(`#/kid/${c.id}`);
       }
     });
@@ -288,56 +305,169 @@ function statusSticker(st) {
   return '';
 }
 
+function kidHead(c, title) {
+  const vals = Object.values(c.progress || {});
+  return `<div class="kid-head">
+    <span class="kid-avatar" aria-hidden="true">${c.avatar}</span>
+    <div class="kid-title"><h1>${title}</h1>
+      <p><span class="band-pill">${esc(bandLabel(bandOf(c)))}</span> ${vals.filter((s) => s === 'done').length} done, ${vals.filter((s) => s === 'started').length} in progress</p></div>
+    <div class="kid-actions">
+      <button type="button" class="btn small on-felt" data-edit>Edit</button>
+      <button type="button" class="btn small on-felt" data-export>Download ${esc(c.name)}’s work</button>
+    </div>
+  </div>
+  <nav class="lib-tabs" aria-label="View">
+    <a href="#/kid/${c.id}" ${location.hash.endsWith('/plan') ? '' : 'aria-current="page"'}>Worksheets</a>
+    <a href="#/kid/${c.id}/plan" ${location.hash.endsWith('/plan') ? 'aria-current="page"' : ''}>Session plan</a>
+  </nav>`;
+}
+
+function sheetCard(c, w, band, status, other = false) {
+  const s = sheetFor(w, band);
+  return `<a class="sheet-card ${other ? 'other-age' : ''}" href="#/kid/${c.id}/${w.id}" style="--r:${rot(w.id)}deg;--cat:${catById[w.cat].color}">
+    <span class="tape" aria-hidden="true"></span>
+    <span class="sc-emoji" aria-hidden="true">${w.emoji}</span>
+    <span class="sc-title">${esc(s.title)}</span>
+    <span class="sc-meta">${esc(agesText(bandsOf(w)))}</span>
+    ${statusSticker(status)}
+  </a>`;
+}
+
 async function renderLibrary(c, t) {
   setView(null);
   await store.loadClient(c.id);
   if (t !== routeToken) return;
   const prog = c.progress || {};
-  const vals = Object.values(prog);
+  const band = bandOf(c);
+  const visible = (w) => S.showAllAges || offers(w, band);
+  const hidden = WORKSHEETS.filter((w) => !offers(w, band)).length;
   $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${c.avatar} ${esc(c.name)}` }], { live: true }) + `
   <main class="wrap">
-    <div class="kid-head">
-      <span class="kid-avatar" aria-hidden="true">${c.avatar}</span>
-      <div class="kid-title"><h1>${esc(c.name)}’s worksheets</h1>
-        <p>${vals.filter((s) => s === 'done').length} done, ${vals.filter((s) => s === 'started').length} in progress</p></div>
-      <div class="kid-actions">
-        <button type="button" class="btn small on-felt" data-edit>Edit</button>
-        <button type="button" class="btn small on-felt" data-export>Download ${esc(c.name)}’s work</button>
-      </div>
+    ${kidHead(c, `${esc(c.name)}’s worksheets`)}
+    <div class="lib-tools">
+      <nav class="cat-jump" aria-label="Jump to a topic">${CATEGORIES.filter((cat) => WORKSHEETS.some((w) => w.cat === cat.id && visible(w))).map((cat) => `<button type="button" class="jump" style="--cat:${cat.color}" data-jump="${cat.id}">${esc(cat.name)}</button>`).join('')}</nav>
+      ${hidden ? `<label class="toggle"><input type="checkbox" data-allages ${S.showAllAges ? 'checked' : ''}> Also show ${hidden} for other ages</label>` : ''}
     </div>
-    <nav class="cat-jump" aria-label="Jump to a topic">${CATEGORIES.map((cat) => `<button type="button" class="jump" style="--cat:${cat.color}" data-jump="${cat.id}">${esc(cat.name)}</button>`).join('')}</nav>
-    ${CATEGORIES.map((cat) => `<section class="cat" id="cat-${cat.id}" style="--cat:${cat.color}" aria-labelledby="h-${cat.id}">
-      <h2 id="h-${cat.id}">${esc(cat.name)}</h2>
-      <div class="sheets">${WORKSHEETS.filter((w) => w.cat === cat.id).map((w) => `
-        <a class="sheet-card" href="#/kid/${c.id}/${w.id}" style="--r:${rot(w.id)}deg">
-          <span class="tape" aria-hidden="true"></span>
-          <span class="sc-emoji" aria-hidden="true">${w.emoji}</span>
-          <span class="sc-title">${esc(w.title)}</span>
-          <span class="sc-meta">Ages ${esc(w.ages)}</span>
-          ${statusSticker(prog[w.id])}
-        </a>`).join('')}</div></section>`).join('')}
+    ${CATEGORIES.map((cat) => {
+      const list = WORKSHEETS.filter((w) => w.cat === cat.id && visible(w));
+      if (!list.length) return '';
+      return `<section class="cat" id="cat-${cat.id}" style="--cat:${cat.color}" aria-labelledby="h-${cat.id}">
+        <h2 id="h-${cat.id}">${esc(cat.name)}</h2>
+        <div class="sheets">${list.map((w) => sheetCard(c, w, band, prog[w.id], !offers(w, band))).join('')}</div></section>`;
+    }).join('')}
   </main>`;
   setHostView(c, null);
 }
 
-function sheetHead(w) {
+// ── Session plan ────────────────────────────────────────────────────
+function planFor(c) {
+  const band = bandOf(c);
+  const tracks = TRACKS.filter((tr) => !tr.bands || tr.bands.includes(band));
+  const plan = { start: '', every: 7, ...(c.plan || {}) };
+  const track = tracks.find((tr) => tr.id === plan.track) || tracks[0];
+  const prog = c.progress || {};
+  const sessions = track.sessions.map((s) => {
+    const items = [...new Set(s.items
+      .map((it) => (typeof it === 'string' ? it : it[band]))
+      .filter((id) => id && byId[id] && offers(byId[id], band)))];
+    return { ...s, items, done: items.length > 0 && items.every((id) => prog[id] === 'done') };
+  });
+  return { band, tracks, track, plan, sessions };
+}
+
+function sessionDate(plan, i) {
+  if (!plan.start) return '';
+  const d = new Date(`${plan.start}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + i * (+plan.every || 7));
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+async function renderPlan(c, t) {
+  setView(null);
+  await store.loadClient(c.id);
+  if (t !== routeToken) return;
+  const { band, tracks, track, plan, sessions } = planFor(c);
+  const prog = c.progress || {};
+  const nextIdx = sessions.findIndex((s) => !s.done);
+  const doneCount = sessions.filter((s) => s.done).length;
+  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${c.avatar} ${esc(c.name)}`, href: `#/kid/${c.id}` }, { label: 'Session plan' }], { live: true }) + `
+  <main class="wrap">
+    ${kidHead(c, `${esc(c.name)}’s session plan`)}
+    <section class="plan-setup" aria-labelledby="plan-focus">
+      <h2 id="plan-focus">Focus</h2>
+      <div class="track-picker" role="radiogroup" aria-labelledby="plan-focus">
+        ${tracks.map((tr) => `<label class="track ${tr.id === track.id ? 'on' : ''}"><input type="radio" name="track" value="${tr.id}" data-plan-track ${tr.id === track.id ? 'checked' : ''}>
+          <strong>${esc(tr.name)}</strong><span>${esc(tr.about)}</span><small>${tr.sessions.length} sessions</small></label>`).join('')}
+      </div>
+      <div class="plan-dates">
+        <label>First session <input class="input" type="date" data-plan-start value="${esc(plan.start)}"></label>
+        <label>Meets <select class="input" data-plan-every>
+          <option value="7" ${+plan.every === 7 ? 'selected' : ''}>Every week</option>
+          <option value="14" ${+plan.every === 14 ? 'selected' : ''}>Every two weeks</option>
+        </select></label>
+      </div>
+    </section>
+    <p class="plan-summary">${doneCount === sessions.length ? `All ${sessions.length} sessions done. Time to celebrate, or pick a new focus.` : `${doneCount} of ${sessions.length} sessions done. Session ${nextIdx + 1} is up next.`}</p>
+    <ol class="timeline">
+      ${sessions.map((s, i) => {
+        const date = sessionDate(plan, i);
+        return `<li class="session ${s.done ? 'done' : ''} ${i === nextIdx ? 'next' : ''}">
+          <span class="s-num" aria-hidden="true">${s.done ? '✓' : i + 1}</span>
+          <div class="s-card">
+            <div class="s-head"><h3>Session ${i + 1}: ${esc(s.title)}</h3>
+              ${date ? `<span class="s-date">${esc(date)}</span>` : ''}${i === nextIdx ? '<span class="s-next">Up next</span>' : ''}${s.done ? '<span class="sr">Done</span>' : ''}</div>
+            <p class="s-goal">${esc(s.goal)}</p>
+            <div class="s-items">${s.items.map((id) => {
+              const w = byId[id];
+              const st = prog[id];
+              return `<a class="s-item ${st || ''}" href="#/kid/${c.id}/${id}" style="--cat:${catById[w.cat].color}">
+                <span class="s-emoji" aria-hidden="true">${w.emoji}</span><span class="s-title">${esc(sheetFor(w, band).title)}</span>
+                <span class="s-st">${st === 'done' ? '★ Done' : st === 'started' ? 'In progress' : 'Not started'}</span></a>`;
+            }).join('')}</div>
+            <p class="s-home"><strong>Between sessions.</strong> ${esc(s.home)}</p>
+            ${s.note ? `<p class="s-note">${esc(s.note)}</p>` : ''}
+          </div></li>`;
+      }).join('')}
+    </ol>
+    <p class="plan-foot">This is a suggested order, not a protocol. Skip, repeat or reorder sessions to fit ${esc(c.name)}, and mark worksheets done to move the plan along.</p>
+  </main>`;
+  setHostView(c, null);
+}
+
+async function savePlan(patch) {
+  const c = store.client(S.hostView?.cid);
+  if (!c) return;
+  await store.updateClient(c.id, { plan: { start: '', every: 7, ...(c.plan || {}), ...patch } });
+  const y = window.scrollY;
+  await renderPlan(c, routeToken);
+  window.scrollTo(0, y);
+}
+
+// ── Worksheets ──────────────────────────────────────────────────────
+function sheetHead(s) {
   return `<header class="sheet-head">
-    <span class="sh-emoji" aria-hidden="true">${w.emoji}</span>
-    <div class="sh-text"><h1>${esc(w.title)}</h1><p class="sh-intro">${esc(w.intro)}${speakButton(w.intro)}</p></div>
+    <span class="sh-emoji" aria-hidden="true">${s.emoji}</span>
+    <div class="sh-text"><h1>${esc(s.title)}</h1><p class="sh-intro">${esc(s.intro)}${s.band === 'teen' ? '' : speakButton(s.intro)}</p></div>
   </header>`;
 }
 
-function guideNote(w) {
+function guideNote(s) {
   const open = matchMedia('(min-width: 1181px)').matches ? 'open' : '';
+  const versions = BANDS.filter((b) => s.bands.includes(b.id));
   return `<aside class="note" aria-label="Notes for the grown-up"><details ${open}>
     <summary>For the grown-up</summary>
+    ${versions.length > 1 ? `<div class="version" role="group" aria-label="Version for age group">
+      <span class="vlabel">Version</span>
+      ${versions.map((b) => `<button type="button" class="vbtn" data-band="${b.id}" aria-pressed="${b.id === s.band}" title="Ages ${b.ages}">${b.short}</button>`).join('')}
+    </div>` : ''}
     <dl class="note-meta">
-      <div><dt>Approach</dt><dd>${esc(w.approach)}</dd></div>
-      <div><dt>Ages</dt><dd>${esc(w.ages)}</dd></div>
-      <div><dt>Time</dt><dd>${esc(minutesText(w.minutes))}</dd></div>
+      <div><dt>Approach</dt><dd>${esc(s.approach)}</dd></div>
+      <div><dt>Ages</dt><dd>${esc(agesText(s.bands))}</dd></div>
+      <div><dt>Time</dt><dd>${esc(minutesText(s.minutes))}</dd></div>
     </dl>
-    <p><strong>Why it helps.</strong> ${esc(w.guide.why)}</p>
-    <p><strong>How to use it.</strong> ${esc(w.guide.how)}</p>
+    <p><strong>Why it helps.</strong> ${esc(s.guide.why)}</p>
+    <p><strong>How to use it.</strong> ${esc(s.guide.how)}</p>
   </details></aside>`;
 }
 
@@ -348,14 +478,15 @@ async function renderSheetHost(c, w, t) {
   await store.loadClient(c.id);
   if (t !== routeToken) return;
   const rec = store.record(c.id, w.id);
+  const sheet = sheetFor(w, effectiveBand(c, w));
   $app.innerHTML = topbar([
     { label: 'Children', href: '#/kids' },
     { label: `${c.avatar} ${esc(c.name)}`, href: `#/kid/${c.id}` },
-    { label: esc(w.title) },
+    { label: esc(sheet.title) },
   ], { live: true }) + `
   <main class="desk">
-    <article class="paper sheet" style="--cat:${catById[w.cat].color}">
-      ${sheetHead(w)}
+    <article class="paper sheet" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+      ${sheetHead(sheet)}
       <div class="blocks"></div>
       <footer class="sheet-foot">
         <button type="button" class="btn ${rec.status === 'done' ? 'is-done' : 'primary'}" data-done title="${rec.status === 'done' ? 'Select to reopen' : ''}">${doneLabel(rec)}</button>
@@ -363,26 +494,27 @@ async function renderSheetHost(c, w, t) {
         <span class="saved-note">Saved on this device as you go</span>
       </footer>
     </article>
-    ${guideNote(w)}
+    ${guideNote(sheet)}
   </main>`;
-  mountSheet(w, rec, { cid: c.id });
+  mountSheet(sheet, rec, { cid: c.id });
   setHostView(c, w.id);
 }
 
-function mountSheet(w, rec, extra = {}) {
+function mountSheet(sheet, rec, extra = {}) {
   const paper = $app.querySelector('.paper.sheet');
-  setView({ wsId: w.id, rec, paper, ctl: null, ...extra });
+  setView({ wsId: sheet.id, rec, paper, ctl: null, band: sheet.band, ...extra });
   const view = S.view;
-  view.ctl = renderWorksheet(paper.querySelector('.blocks'), w, {
+  view.ctl = renderWorksheet(paper.querySelector('.blocks'), sheet, {
     rec: () => rec,
     me: me(),
-    emit: (op) => applyOp({ ...op, ws: w.id }, 'local'),
-    onFocus: (key) => sendRaw({ type: 'focus', ws: w.id, key, by: me().id }),
+    emit: (op) => applyOp({ ...op, ws: sheet.id }, 'local'),
+    onFocus: (key) => sendRaw({ type: 'focus', ws: sheet.id, key, by: me().id }),
+    peers: () => (S.role ? S.peers : []),
   });
-  bindCursor(paper, w.id);
+  bindCursor(paper, sheet.id);
   for (const [by, f] of S.focus) {
     const p = peerById(by);
-    if (p && f.ws === w.id) view.ctl.setLock(f.key, p);
+    if (p && f.ws === sheet.id) view.ctl.setLock(f.key, p);
   }
 }
 
@@ -540,7 +672,7 @@ function transmit(op) {
     if (!tx.ptsTimer) tx.ptsTimer = setTimeout(flushPts, 40);
     return;
   }
-  if (op.type === 'field' && typeof op.value === 'string') {
+  if (op.type === 'field' && op.typing) {
     const k = `${op.ws}|${op.key}`;
     tx.fieldPending.set(k, op);
     if (!tx.fieldTimers.has(k)) {
@@ -631,7 +763,7 @@ function viewPayload() {
   if (!c) return { ws: null, client: null };
   const client = { name: c.name, avatar: c.avatar };
   if (!v.wsId) return { ws: null, client };
-  return { ws: v.wsId, client, record: store.record(v.cid, v.wsId) };
+  return { ws: v.wsId, client, band: effectiveBand(c, byId[v.wsId]), record: store.record(v.cid, v.wsId) };
 }
 
 function saveLive() {
@@ -933,6 +1065,7 @@ function applyView(v) {
   const g = S.g;
   if (g.wsId !== (v.ws || null)) window.scrollTo(0, 0);
   g.wsId = v.ws && byId[v.ws] ? v.ws : null;
+  g.band = bandById[v.band] ? v.band : 'kid';
   g.client = v.client || null;
   const r = v.record || {};
   g.rec = { fields: r.fields || {}, strokes: r.strokes || {}, status: r.status || 'new' };
@@ -975,14 +1108,15 @@ function renderGuest() {
   }
   if (!g.wsId) return waitScreen(`${hostName} is picking a worksheet…`, 'It will open here in a moment.');
   const w = byId[g.wsId];
+  const sheet = sheetFor(w, g.band);
   $app.innerHTML = guestBar() + `<main class="desk solo">
-    <article class="paper sheet" style="--cat:${catById[w.cat].color}">
-      ${sheetHead(w)}
+    <article class="paper sheet" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+      ${sheetHead(sheet)}
       <div class="blocks"></div>
       <footer class="sheet-foot"><p class="status-note" data-status>${g.rec.status === 'done' ? '<span aria-hidden="true">★</span> All done!' : ''}</p></footer>
     </article>
   </main>`;
-  mountSheet(w, g.rec);
+  mountSheet(sheet, g.rec);
 }
 
 async function leaveSession() {
@@ -1054,6 +1188,15 @@ function bindGlobal() {
       return;
     }
     if (t.matches('[data-print]')) { window.print(); return; }
+    if (t.matches('[data-band]') && S.view?.cid) {
+      const rec = S.view.rec;
+      rec.band = t.dataset.band;
+      store.touch(S.view.cid, S.view.wsId);
+      const y = window.scrollY;
+      await renderSheetHost(store.client(S.view.cid), byId[S.view.wsId], routeToken);
+      window.scrollTo(0, y);
+      return;
+    }
     if (t.matches('[data-check]')) { runCheck(t); return; }
     if (t.matches('[data-done]')) {
       const v = S.view;
@@ -1105,6 +1248,16 @@ function bindGlobal() {
   });
 
   $app.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (el.matches('[data-allages]')) {
+      S.showAllAges = el.checked;
+      const c = store.client(S.hostView?.cid);
+      if (c) await renderLibrary(c, routeToken);
+      return;
+    }
+    if (el.matches('[data-plan-track]')) return savePlan({ track: el.value });
+    if (el.matches('[data-plan-start]')) return savePlan({ start: el.value });
+    if (el.matches('[data-plan-every]')) return savePlan({ every: +el.value });
     if (!e.target.matches('[data-import]')) return;
     const file = e.target.files?.[0];
     if (!file) return;

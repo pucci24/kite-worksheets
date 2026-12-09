@@ -6,20 +6,68 @@ It's a static site with no build step and no server, so it runs on GitHub Pages 
 
 ## What's inside
 
-**23 worksheets in 8 topics.** Each one is an original digital version of a widely used child-therapy technique. Every worksheet has a "For the grown-up" note covering the approach, ages, time, why it helps and how to use it.
+**39 worksheets and games in 11 topics, for ages 4 to 17.** Each one is an original digital version of a widely used child or teen therapy technique. Every worksheet has a "For the grown-up" note covering the approach, ages, time, why it helps and how to use it.
 
 | Topic | Worksheets |
 | --- | --- |
-| Getting to know you | All About Me, My Helping Hand |
-| Feelings | Feelings Check-In (thermometer), Where Do I Feel It? (body map), My Feelings Heart, My Mood Week |
-| Thoughts | Thoughts, Feelings, Actions (CBT triangle), Thought Detective (thinking traps), Problem Solver |
-| Worries and bravery | My Worry Monster, How Big Is My Problem?, Circles of Control, My Brave Ladder (graded exposure) |
-| Anger | The Anger Iceberg, My Anger Volcano |
-| Calm and coping | My Coping Toolbox, 5-4-3-2-1 Senses, Balloon Breathing (animated guide), My Safe Place |
-| Strengths | My Strengths Shield, Three Good Things |
-| Play | Squiggle Game (Winnicott), Free Draw Board |
+| Getting to know you | All About Me |
+| Feelings and mood | Feelings Check-In (thermometer), Feelings Faces, Where Do I Feel It? (body map), My Feelings Heart, Mood Week, Activity and Mood Planner (behavioral activation) |
+| Thoughts | Thoughts, Feelings, Actions (CBT triangle), Thought Detective / Thought Record, Helpful or Unhelpful? (self-talk sort), Problem Solver |
+| Worries and bravery | Worry Monster / Talking Back to Worry, How Big Is My Problem?, Circles of Control, Brave Ladder (graded exposure) |
+| Anger and big feelings | The Anger Iceberg, My Anger Volcano, Turtle Time (turtle technique), Wise Mind (DBT) |
+| Calm and coping | My Stress Bucket, Coping Toolbox, Coping Skills Bingo, 5-4-3-2-1 Senses, Balloon / Paced Breathing, My Safe Place |
+| Friends and relationships | Being a Good Friend / Green Flags, Red Flags, DEAR MAN (DBT interpersonal effectiveness) |
+| Changes and loss | Changes in My Life, Remembering Someone Special (grief) |
+| Safety and support | My Helping Hand, My Safety Plan (teens, Stanley-Brown structure, with 988 info) |
+| Strengths and values | Strengths Shield, Three Good Things, Values Compass (ACT) |
+| Play | **Draw & Guess** (Pictionary-style), **Talk Tower** (Jenga-style questions), **Feelings Match** (memory), Squiggle Game (Winnicott), Free Draw Board |
 
-**Ways to answer:** ruled writing lines, checkboxes with write-in options, emoji choice cards, a feelings thermometer and 0–10 scales, tables (including a fear ladder), a mood-week grid, and drawing canvases. The canvases have crayons, three brush sizes, an eraser, stickers, undo and clear, plus traced templates: body outline, iceberg, volcano, heart, hand, circles and shield. Instructions can be read aloud for pre-readers.
+**Ways to answer:**
+- Ruled writing lines and checkboxes with write-in options
+- Emoji choice cards and statement sorting (helpful or unhelpful, green flag or red flag)
+- Bingo cards, a feelings thermometer and 0–10 scales
+- Tables, including a fear ladder, and a mood-week grid
+- Drawing canvases with crayons, three brush sizes, an eraser, stickers, undo and clear, plus traced templates: body outline, iceberg, volcano, heart, hand, circles, shield, feeling faces, stress bucket and wise-mind circles.
+
+### Age groups
+
+Each child has an age group, and worksheets adapt to it. You can also switch any single worksheet's version from its "For the grown-up" note; the child's screen follows.
+
+- **Little kids (4–6):**
+  - Fewer, simpler choices, with a picture for each.
+  - Growing bubbles instead of numbered scales.
+  - Prompts to draw or say an answer instead of writing it.
+  - Every question can be read aloud.
+  - Bigger text and buttons.
+- **Kids (7–11):** playful language and kid-friendly names for CBT ideas, such as "thinking traps".
+- **Teens (12–17):** more mature wording and structure:
+  - Standard names for cognitive distortions and a full thought record
+  - Wider feelings vocabulary
+  - DBT and ACT skills
+  - Calmer visuals and no read-aloud
+
+Some worksheets are offered only for certain ages (for example, Turtle Time for younger children and the Safety Plan for teens). The library shows the child's age group by default, with an option to show the rest.
+
+### Games
+
+The games sync live like everything else, and each one has age-specific cards and talk prompts.
+- **Draw & Guess:** only the drawer sees the secret card on their device. On one shared screen, the drawer taps Peek. After the reveal, a talk prompt turns the round into a conversation, and turns rotate between players.
+- **Talk Tower:** pull blocks to get questions in five color-coded categories. The tower gets wobblier, and can fall.
+- **Feelings Match:**
+  - Little kids match faces to faces.
+  - Kids match faces to feeling words.
+  - Teens match emotions to what they feel like.
+  - Each match comes with a prompt to talk about.
+
+### Session plan
+
+Each child has a **Session plan** tab with a suggested, session-by-session progression:
+- Choose a focus: Getting started, Worries and anxiety, Anger and big feelings, Low mood (kids and teens), Grief and big changes, or Friendships and relationships.
+- Activities change to fit the child's age group.
+- Add a first-session date and a frequency to get dated sessions.
+- Sessions tick off as their worksheets are marked done, and the next one is highlighted.
+
+The tracks follow the usual arc of child and teen therapy, and the order used by established programs. For example, the anxiety track teaches coping skills before step-by-step brave practice, as CBT programs for child anxiety do. They're suggestions, not protocols.
 
 **Each child's progress is saved separately**, in the browser on the therapist's device (IndexedDB). The child list shows what's done and in progress. You can download a backup of all children or of one child, and restore it on another device.
 
@@ -86,7 +134,9 @@ Worksheets are plain data in [`js/worksheets.js`](js/worksheets.js). Add an obje
 }
 ```
 
-Block types: `prompt`, `heading`, `text`, `fields`, `list`, `checklist`, `choice`, `scale`, `draw`, `table`, `row`, `moodweek`, `breathe` and `figure`. The options for each are listed at the top of `worksheets.js`. Drawing backgrounds are in [`js/art.js`](js/art.js): `blank`, `dots`, `body`, `iceberg`, `volcano`, `heart`, `hand`, `circles` and `shield`.
+Block types: `prompt`, `heading`, `callout`, `text`, `fields`, `list`, `checklist`, `choice`, `sort`, `bingo`, `scale`, `draw`, `table`, `row`, `moodweek`, `breathe`, `figure`, and the games `drawguess`, `tower` and `match`.
+
+Any value can be written per age group, as `{ little: …, kid: …, teen: … }`. Add `bands: ['teen']` to a block or worksheet to offer it only to those age groups. The options for each are listed at the top of `worksheets.js`. Drawing backgrounds are in [`js/art.js`](js/art.js): `blank`, `dots`, `body`, `iceberg`, `volcano`, `heart`, `hand`, `circles`, `shield`, `faces`, `bucket` and `venn`.
 
 Keys must be unique within a worksheet. Saved answers are stored by key, so if you rename a key, existing answers for that question won't show up.
 
@@ -97,7 +147,8 @@ index.html          App shell
 css/styles.css      All styles, including print styles (Print button prints just the worksheet)
 js/app.js           Screens, routing, saving, live-session glue
 js/widgets.js       Renders worksheet blocks; drawing canvas
-js/worksheets.js    The worksheet library
+js/worksheets.js    The worksheet library and age-group handling
+js/plans.js         Session plan tracks
 js/live.js          Room codes, PeerJS / BroadcastChannel transports, host and guest sessions, connection check
 js/config.js        Optional relay (TURN) servers for live sessions
 js/store.js         IndexedDB storage, backup and restore
@@ -108,4 +159,13 @@ fonts/              Grandstander and Atkinson Hyperlegible (SIL Open Font Licens
 
 ## Credits
 
-The techniques come from established practice: cognitive behavioral therapy (the cognitive triangle, cognitive restructuring, graded exposure), narrative therapy (externalizing), play therapy (Winnicott's squiggle game, color-your-heart), mindfulness (5-4-3-2-1 grounding, diaphragmatic breathing) and positive psychology (Three Good Things). The wording and artwork in Kite are original. Kite doesn't reproduce any publisher's worksheets.
+The techniques come from established practice:
+- Cognitive behavioral therapy: the cognitive triangle, cognitive restructuring, graded exposure and behavioral activation
+- DBT for adolescents: wise mind and DEAR MAN
+- ACT: values
+- Safety planning: the Stanley-Brown structure
+- Narrative therapy: externalizing
+- Play therapy and therapeutic games: Winnicott's squiggle game, color-your-heart, and adapted everyday games
+- Early-childhood social-emotional learning: the turtle technique
+- Mindfulness: 5-4-3-2-1 grounding and diaphragmatic breathing
+- Positive psychology: Three Good Things The wording and artwork in Kite are original. Kite doesn't reproduce any publisher's worksheets. Pictionary and Jenga are trademarks of their owners; Kite's games are original and only inspired by those formats.

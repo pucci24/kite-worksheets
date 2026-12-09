@@ -79,6 +79,29 @@ const BG = {
     </g>
     ${label(320, 245, 'I’m good at', 30)}${label(680, 245, 'I’m proud of', 30)}
     ${label(335, 520, 'People who care', 30)}${label(665, 520, 'What makes me me', 30)}`,
+
+  faces: () => {
+    const face = (cx, cy, name) => `<circle cx="${cx}" cy="${cy}" r="140" ${outline} fill="#FFFBEF"/>${label(cx, cy + 192, name, 34)}`;
+    return face(270, 205, 'Happy') + face(730, 205, 'Sad') + face(270, 585, 'Mad') + face(730, 585, 'Scared');
+  },
+
+  bucket: () => `
+    <path d="M250,190 Q500,-30 750,190" fill="none" stroke="${LINE}" stroke-width="7" stroke-linecap="round"/>
+    <path ${outline} fill="#F8FBFF" d="M230,190 L300,790 Q500,835 700,790 L770,190 Z"/>
+    <ellipse cx="500" cy="190" rx="270" ry="38" fill="#fff" stroke="${LINE}" stroke-width="6"/>
+    <g fill="#fff" stroke="${LINE}" stroke-width="6" stroke-linejoin="round">
+      <path d="M738,520 h90 v26 h-30 v34 h-34 v-34 h-26"/>
+      <path d="M722,670 h90 v26 h-30 v34 h-34 v-34 h-26"/>
+    </g>
+    ${label(500, 110, 'What fills it', 30)}
+    ${label(930, 620, 'Taps', 28, 'end')}`,
+
+  venn: () => `
+    <circle cx="395" cy="312" r="235" fill="#FDECEC" fill-opacity=".85" stroke="${LINE}" stroke-width="6"/>
+    <circle cx="605" cy="312" r="235" fill="#E7F0FB" fill-opacity=".7" stroke="${LINE}" stroke-width="6"/>
+    ${label(265, 300, 'Emotion', 32)}${label(265, 338, 'mind', 32)}
+    ${label(735, 300, 'Reasonable', 32)}${label(735, 338, 'mind', 32)}
+    ${label(500, 300, 'Wise', 32)}${label(500, 338, 'mind', 32)}`,
 };
 
 export function background(name, aspect) {
