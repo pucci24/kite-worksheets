@@ -1015,12 +1015,12 @@ export const WORKSHEETS = [
     minutes: 15, approach: 'Therapeutic game (rapport and disclosure)',
     intro: {
       little: 'Take turns pulling a block. Each block has a question. Don’t let the tower fall!',
-      kid: 'Take turns pulling a block and answering its question. Pull carefully: the tower gets wobblier!',
-      teen: 'Pull a block, answer the question (or pass). The tower gets less stable as you go.',
+      kid: 'Take turns pulling a block and answering its question. Choose carefully: a row with too few blocks can’t hold up the tower!',
+      teen: 'Pull a block, answer the question (or pass), and it goes on top. Pull the wrong one and the tower tips.',
     },
     guide: {
       why: 'A Jenga-style question game, a popular way to adapt everyday games for therapy. The game structure lowers the pressure of answering personal questions.',
-      how: 'Answer questions yourself too. Allow passes; a pass is information as well. Colors: pink feelings, orange about me, blue people, green fun, purple wild cards.',
+      how: 'Answer questions yourself too, and allow passes; a pass is information as well. The tower follows real stacking rules: a row stands while it keeps its middle block or both outside blocks, pulled blocks go on top, and the top row can’t be pulled. Planning which block is safe is a natural chance to practice slowing down. Colors: pink feelings, orange about me, blue people, green fun, purple wild cards.',
     },
     blocks: [
       {

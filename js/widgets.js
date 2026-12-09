@@ -227,7 +227,7 @@ const T = {
 
   tower: (b, id) => `<div class="blk game tt" data-b="${id}" data-game="tower" data-key="${esc(b.key)}">
     <div class="tt-wrap">
-      <div class="tower-col"><div class="tower" role="group" aria-label="Tower blocks"></div><div class="tower-base" aria-hidden="true"></div></div>
+      <div class="tower-col"><div class="tower" role="group" aria-label="Tower blocks"></div><p class="tt-rule hint"></p></div>
       <div class="tt-side">
         <div class="tt-card" aria-live="polite"></div>
         <ul class="tt-legend">${Object.values(TOWER_CATS).map((c) => `<li><span style="--c:${c.c}"></span>${c.name}</li>`).join('')}</ul>
@@ -528,87 +528,242 @@ function gameDrawGuess(el, b, ctx, set) {
   return { render: renderSoon, renderNow, onField: (k) => { if (k === `${key}.round`) peeking = false; renderSoon(); } };
 }
 
+// Talk Tower follows stacking rules instead of chance. Rows of three blocks
+// alternate direction. A row holds up everything above it only while the
+// combined weight above sits over the blocks it still has: keeping the middle
+// block, or both outside blocks, is enough; a lone edge block or an empty row
+// is not. Pulled blocks go on top, like the real game.
+const TOWER_U = 30;          // pixels per block width
+const TOWER_H = 0.62;        // block height, in block widths
+const ISO_C = 0.866;
+const ISO_S = 0.5;
+
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt)));
+  return `rgb(${ch.join(',')})`;
+}
+
+// For every row, compare the centre of the weight above it with the span of
+// the blocks it still has. Returns the first row that gives way, or how close
+// the tower came (risk 0 = centred, 1 = at the edge).
+export function analyzeTower(rows) {
+  let worst = { risk: 0, row: -1, dir: 0 };
+  for (let r = 0; r < rows.length - 1; r++) {
+    let mass = 0;
+    let moment = 0;
+    for (let k = r + 1; k < rows.length; k++) {
+      const sameDirection = (k - r) % 2 === 0; // blocks across this row's direction sit centred
+      rows[k].forEach((blk, p) => { if (blk != null) { mass++; if (sameDirection) moment += p - 1; } });
+    }
+    if (!mass) continue;
+    const present = [0, 1, 2].filter((p) => rows[r][p] != null);
+    if (!present.length) return { fallen: true, kind: 'empty', row: r, dir: 0 };
+    const lo = Math.min(...present) - 1.5;
+    const hi = Math.max(...present) - 0.5;
+    const c = moment / mass;
+    const mid = (lo + hi) / 2;
+    const dir = c < mid ? -1 : 1;
+    if (c <= lo + 1e-9 || c >= hi - 1e-9) {
+      return { fallen: true, kind: present.length === 1 && present[0] !== 1 ? 'edge' : 'lean', row: r, dir, edge: dir < 0 ? lo : hi };
+    }
+    const risk = Math.abs(c - mid) / ((hi - lo) / 2);
+    if (risk > worst.risk) worst = { risk, row: r, dir, edge: dir < 0 ? lo : hi };
+  }
+  return { fallen: false, ...worst };
+}
+
 function gameTower(el, b, ctx, set) {
   const key = b.key;
   const N = 18;
   const towerEl = el.querySelector('.tower');
+  const ruleEl = el.querySelector('.tt-rule');
   const cardEl = el.querySelector('.tt-card');
   const actions = el.querySelector('.game-actions');
   const f = () => ctx.rec().fields;
+  let note = '';
+  let lastSig = '';
 
-  function layout(seed) {
-    const r = rng(seed);
-    const cats = Array.from({ length: N }, () => TOWER_MIX[Math.floor(r() * TOWER_MIX.length)]);
-    const decks = {};
-    Object.keys(b.questions).forEach((c, i) => { decks[c] = shuffle(b.questions[c], seed + i * 101); });
-    const used = {};
-    return cats.map((c) => {
-      used[c] = (used[c] || 0);
-      const list = decks[c] || [];
-      const q = list.length ? list[used[c] % list.length] : '';
-      used[c]++;
-      return { cat: c, q };
-    });
+  const initial = () => Array.from({ length: N / 3 }, (_, r) => [r * 3, r * 3 + 1, r * 3 + 2]);
+  const encode = (rows) => rows.map((row) => row.map((x) => (x == null ? '.' : x.toString(36))).join('')).join('|');
+  const decode = (s) => (typeof s === 'string' && /^[0-9a-h.|]+$/.test(s)
+    ? s.split('|').map((row) => [...row].map((ch) => (ch === '.' ? null : parseInt(ch, 36))))
+    : initial());
+  const catsFor = (seed) => { const r = rng(seed); return Array.from({ length: N }, () => TOWER_MIX[Math.floor(r() * TOWER_MIX.length)]); };
+  const decksFor = (seed) => {
+    const d = {};
+    Object.keys(b.questions).forEach((c, i) => { d[c] = shuffle(b.questions[c], seed + i * 101); });
+    return d;
+  };
+  const questionFor = (seed, id, n) => {
+    const cat = catsFor(seed)[id];
+    const list = decksFor(seed)[cat] || [];
+    return { cat, q: list.length ? list[(n + id) % list.length] : '' };
+  };
+  const blocked = (rows, r) => {
+    const top = rows.length - 1;
+    if (r === top) return 'top';
+    if (r === top - 1 && rows[top].some((x) => x == null)) return 'below';
+    return '';
+  };
+
+  function pull(id) {
+    const fields = f();
+    if (fields[`${key}.fallen`]) return;
+    const rows = decode(fields[`${key}.s`]);
+    const r = rows.findIndex((row) => row.includes(id));
+    if (r < 0) return;
+    const why = blocked(rows, r);
+    if (why) { note = why; renderNow(true); return; }
+    note = '';
+    rows[r][rows[r].indexOf(id)] = null;
+    let result = analyzeTower(rows); // can it stand with the block out?
+    if (!result.fallen) {
+      const top = rows[rows.length - 1];
+      if (top.every((x) => x != null)) rows.push([null, id, null]);
+      else top[[1, 0, 2].find((p) => top[p] == null)] = id;
+      result = analyzeTower(rows); // and with it placed on top?
+    }
+    const n = fields[`${key}.n`] || 0;
+    set(`${key}.s`, encode(rows));
+    set(`${key}.last`, id);
+    set(`${key}.n`, n + 1);
+    if (result.fallen) {
+      set(`${key}.why`, `${result.kind}:${result.row}:${result.dir}`);
+      set(`${key}.fallen`, true);
+    }
   }
 
   el.addEventListener('click', (e) => {
-    const brick = e.target.closest('[data-brick]');
-    const fields = f();
-    if (brick) {
-      const i = +brick.dataset.brick;
-      if (fields[`${key}.fallen`] || fields[`${key}.p.${i}`]) return;
-      const pulled = Array.from({ length: N }, (_, j) => !!fields[`${key}.p.${j}`]).filter(Boolean).length + 1;
-      set(`${key}.p.${i}`, true);
-      set(`${key}.last`, i);
-      const risk = pulled >= 7 ? (pulled - 6) * 0.06 : 0;
-      if (Math.random() < risk) set(`${key}.fallen`, true);
-      return;
-    }
+    const blk = e.target.closest('[data-brick]');
+    if (blk) { pull(+blk.dataset.brick); return; }
     const g = e.target.closest('[data-g]');
     if (g?.dataset.g === 'rebuild') {
-      for (let j = 0; j < N; j++) if (fields[`${key}.p.${j}`]) set(`${key}.p.${j}`, false);
+      note = '';
+      set(`${key}.s`, null);
       set(`${key}.last`, null);
+      set(`${key}.n`, null);
+      set(`${key}.why`, null);
       set(`${key}.fallen`, false);
       set(`${key}.seed`, newSeed());
     }
   });
+  el.addEventListener('keydown', (e) => {
+    const blk = e.target.closest?.('[data-brick]');
+    if (blk && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pull(+blk.dataset.brick); }
+  });
 
-  function renderNow() {
+  function towerSVG(rows, cats, fallen, whyCode) {
+    const R = rows.length;
+    const U = TOWER_U;
+    const W = Math.round(6 * ISO_C * U + 70);
+    const cx = W / 2;
+    const cy = 22 + 1.5 * U + R * TOWER_H * U;
+    const H = Math.round(cy + 1.5 * U + 0.3 * U + 16);
+    const P = (x, y, z) => [cx + (x - z) * ISO_C * U, cy + (x + z) * ISO_S * U - y * U];
+    const pt = (x, y, z) => P(x, y, z).map((v) => v.toFixed(1)).join(',');
+    const box = (x0, x1, y0, y1, z0, z1, color, attrs = '') => `<g ${attrs}>
+      <polygon points="${[pt(x0, y0, z1), pt(x1, y0, z1), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, -0.24)}"/>
+      <polygon points="${[pt(x1, y0, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x1, y0, z1)].join(' ')}" fill="${shade(color, -0.08)}"/>
+      <polygon points="${[pt(x0, y1, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, 0.28)}"/></g>`;
+
+    const state = analyzeTower(rows);
+    let breakRow = -1; let tipDeg = 0; let pivot = [cx, cy]; let tx = 0;
+    if (fallen && whyCode) {
+      const [kind, rowS, dirS] = String(whyCode).split(':');
+      breakRow = +rowS;
+      const dir = +dirS;
+      const present = [0, 1, 2].filter((p) => rows[breakRow]?.[p] != null);
+      const edge = present.length ? (dir < 0 ? Math.min(...present) - 1.5 : Math.max(...present) - 0.5) : 0;
+      const y = (breakRow + 1) * TOWER_H;
+      const alongZ = breakRow % 2 === 0; // even rows are spaced front to back
+      pivot = alongZ ? P(0, y, edge) : P(edge, y, 0);
+      const screenDir = kind === 'empty' ? -1 : (alongZ ? -dir : dir);
+      tipDeg = (kind === 'empty' ? 14 : 26) * screenDir;
+      tx = 14 * screenDir;
+    } else if (!fallen && state.risk > 0.35 && state.row >= 0) {
+      breakRow = state.row;
+      const y = (breakRow + 1) * TOWER_H;
+      const alongZ = breakRow % 2 === 0;
+      pivot = alongZ ? P(0, y, state.edge) : P(state.edge, y, 0);
+      tipDeg = (alongZ ? -state.dir : state.dir) * Math.min(4, (state.risk - 0.35) * 7);
+    }
+
+    const top = R - 1;
+    const rowSVG = (r) => rows[r].map((id, p) => {
+      if (id == null) return '';
+      const c = TOWER_CATS[cats[id]].c;
+      const off = p - 1;
+      const y0 = r * TOWER_H + 0.015; const y1 = (r + 1) * TOWER_H - 0.015;
+      const locked = fallen || !!blocked(rows, r);
+      const where = r % 2 === 0 ? ['back', 'middle', 'front'][p] : ['left', 'middle', 'right'][p];
+      const label = `${TOWER_CATS[cats[id]].name} block, row ${r + 1}, ${where}${locked && !fallen ? ', can’t be pulled yet' : ''}`;
+      const attrs = `class="tblock ${locked ? 'locked' : ''}" data-brick="${id}" role="button" tabindex="${fallen ? -1 : 0}" aria-label="${esc(label)}"`;
+      return r % 2 === 0
+        ? box(-1.48, 1.48, y0, y1, off - 0.47, off + 0.47, c, attrs)
+        : box(off - 0.47, off + 0.47, y0, y1, -1.48, 1.48, c, attrs);
+    }).join('');
+
+    let lower = ''; let upper = '';
+    for (let r = 0; r <= top; r++) {
+      if (breakRow >= 0 && r > breakRow) upper += rowSVG(r); else lower += rowSVG(r);
+    }
+    const base = box(-1.8, 1.8, -0.32, 0, -1.8, 1.8, '#1F2B4D');
+    const groupStyle = `transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;`;
+    const upperGroup = !upper ? '' : fallen
+      ? `<g class="upper tipped" style="${groupStyle}--tip:${tipDeg}deg;--tx:${tx}px">${upper}</g>`
+      : `<g class="upper" style="${groupStyle}transform:rotate(${tipDeg.toFixed(2)}deg)">${upper}</g>`;
+    return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px" aria-hidden="false">${base}${lower}${upperGroup}</svg>`, risk: state.risk };
+  }
+
+  const reason = (code) => {
+    if (!code) return '';
+    const [kind, rowS] = String(code).split(':');
+    const row = +rowS + 1;
+    if (B === 'little') return 'A row didn’t have enough blocks to hold up the tower.';
+    if (kind === 'empty') return `Row ${row} had no blocks left to hold up the rows above it.`;
+    if (kind === 'edge') return `Row ${row} was down to one block on the edge, so the rows above tipped over.`;
+    return `The weight above row ${row} leaned past the blocks holding it up.`;
+  };
+
+  function renderNow(force) {
     const fields = f();
     const seed = fields[`${key}.seed`] || 1;
-    const blocks = layout(seed);
+    const rows = decode(fields[`${key}.s`]);
     const fallen = !!fields[`${key}.fallen`];
-    const pulled = blocks.map((_, i) => !!fields[`${key}.p.${i}`]);
-    const count = pulled.filter(Boolean).length;
-    let html = '';
-    for (let row = N / 3 - 1; row >= 0; row--) {
-      html += `<div class="tt-row ${row % 2 ? 'odd' : ''}">`;
-      for (let k = 0; k < 3; k++) {
-        const i = row * 3 + k;
-        const c = TOWER_CATS[blocks[i].cat];
-        html += pulled[i]
-          ? `<span class="brick gone" aria-hidden="true"></span>`
-          : `<button type="button" class="brick" style="--c:${c.c};--i:${i}" data-brick="${i}" aria-label="Pull a ${c.name.toLowerCase()} block" ${fallen ? 'disabled' : ''}></button>`;
-      }
-      html += '</div>';
+    const why = fields[`${key}.why`];
+    const cats = catsFor(seed);
+    const sig = `${seed}|${encode(rows)}|${fallen}|${why}`;
+    let risk = analyzeTower(rows).risk;
+    if (sig !== lastSig || force === true) {
+      const out = towerSVG(rows, cats, fallen, why);
+      towerEl.innerHTML = out.svg;
+      risk = out.risk;
+      lastSig = sig;
     }
-    towerEl.innerHTML = html;
-    towerEl.classList.toggle('fallen', fallen);
-    towerEl.style.setProperty('--wobble', `${(count % 2 ? 1 : -1) * Math.min(count, 14) * 0.25}deg`);
+    ruleEl.textContent = B === 'little'
+      ? 'Keep the middle block, or both side blocks, in every row. Pulled blocks go on top.'
+      : 'A row holds up the tower while it keeps its middle block, or both outside blocks. Pulled blocks go on top, and the top row can’t be pulled.';
     const last = fields[`${key}.last`];
-    if (last != null && blocks[last]) {
-      const c = TOWER_CATS[blocks[last].cat];
-      cardEl.innerHTML = `<span class="tt-cat" style="--c:${c.c}">${c.name}</span><p class="tt-q">${esc(blocks[last].q)}</p>${B === 'teen' ? '' : speakButton(blocks[last].q)}
-        ${fallen ? '<p class="tt-crash">Crash! The tower fell. Answer the last question, then rebuild.</p>' : ''}`;
+    const n = fields[`${key}.n`] || 0;
+    let html = '';
+    if (last != null && n > 0) {
+      const { cat, q } = questionFor(seed, last, n - 1);
+      const c = TOWER_CATS[cat];
+      html += `<span class="tt-cat" style="--c:${c.c}">${c.name}</span><p class="tt-q">${esc(q)}</p>${B === 'teen' ? '' : speakButton(q)}`;
     } else {
-      cardEl.innerHTML = `<p class="tt-q muted">Tap any block to pull it out and read its question.</p>`;
+      html += '<p class="tt-q muted">Tap any block below the top row to pull it out and read its question.</p>';
     }
+    if (fallen) html += `<p class="tt-crash"><strong>Crash!</strong> ${esc(reason(why))} Answer the last question, then rebuild.</p>`;
+    else if (note) html += `<p class="tt-note">${note === 'top' ? 'Blocks in the top row can’t be pulled. Try one lower down.' : 'Finish the top row first: pull a block from lower down.'}</p>`;
+    else if (risk >= 0.6) html += '<p class="tt-note wobble">The tower is getting wobbly. Choose carefully!</p>';
+    cardEl.innerHTML = html;
     actions.innerHTML = `<button type="button" class="btn small ${fallen ? 'primary' : ''}" data-g="rebuild">${fallen ? 'Rebuild the tower' : 'Start over'}</button>
-      <span class="hint">${count} of ${N} pulled</span>`;
+      <span class="hint">${n} ${n === 1 ? 'block' : 'blocks'} pulled</span>`;
   }
   let raf = 0;
-  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
-  return { render: renderSoon, renderNow, onField: renderSoon };
+  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => renderNow()); };
+  return { render: renderSoon, renderNow, onField: () => { renderSoon(); } };
 }
 
 function gameMatch(el, b, ctx, set) {

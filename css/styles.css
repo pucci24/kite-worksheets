@@ -681,24 +681,23 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
 .dg-talk { font-size: 1.1rem; max-width: 40ch; }
 .dg .field { margin-top: .9rem; }
 
-.tt-wrap { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 1.6rem; align-items: end; }
-.tower-col { display: flex; flex-direction: column; align-items: stretch; }
-.tower { display: flex; flex-direction: column; gap: 4px; transform: rotate(var(--wobble, 0deg)); transform-origin: 50% 100%; transition: transform .4s ease; }
-.tt-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.brick {
-  height: 34px; border: 0; border-radius: 6px; cursor: pointer; padding: 0;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, .25), transparent 40%), var(--c);
-  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, .18);
-  transition: transform .5s cubic-bezier(.3, .7, .4, 1), opacity .5s ease;
-}
-.tt-row.odd .brick { filter: brightness(.94); }
-.brick:hover:not(:disabled) { transform: translateX(8px); }
-.brick.gone { border: 2px dashed var(--line-soft); background: transparent; box-shadow: none; }
-.tower-base { height: 12px; border-radius: 4px; background: var(--ink); margin-top: 4px; }
-.tower.fallen .brick {
-  transform: translate(calc((var(--i) - 9) * 9px), calc(60px + var(--i) * 4px)) rotate(calc(var(--i) * 41deg - 360deg));
-  opacity: .85; cursor: default;
-}
+.tt-wrap { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 1.6rem; align-items: start; }
+.tower-col { display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+.tower { width: 100%; display: flex; justify-content: center; }
+.tower svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tblock { cursor: pointer; outline: none; }
+.tblock polygon { stroke: rgba(20, 30, 50, .3); stroke-width: .8; stroke-linejoin: round; transition: filter .12s ease; }
+.tblock:hover polygon { filter: brightness(1.12); }
+.tblock.locked { cursor: not-allowed; }
+.tblock.locked:hover polygon { filter: none; }
+.tblock:focus-visible polygon { stroke: var(--ink); stroke-width: 2.4; }
+.upper { transform-box: view-box; transition: transform .35s ease; }
+.upper.tipped { animation: tip 1.1s cubic-bezier(.55, 0, .8, .35) forwards; }
+@keyframes tip { to { transform: translate(var(--tx), 46px) rotate(var(--tip)); } }
+.tt-rule { text-align: center; max-width: 30ch; }
+.tt-note { margin-top: .6rem; font-weight: 700; color: var(--pen); }
+.tt-note.wobble { color: #B45309; }
+.tt-side { position: relative; z-index: 1; }
 .tt-card { background: #fff; border: 2px solid var(--line-soft); border-radius: 14px; padding: 1rem 1.1rem; min-height: 120px; }
 .tt-cat { display: inline-block; background: var(--c); color: #fff; border-radius: 999px; padding: .1rem .65rem; font: 800 .82rem/1.5 var(--display); margin-bottom: .4rem; }
 .tt-q { font: 700 1.3rem/1.35 var(--display); }
@@ -749,7 +748,7 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
   .kid-actions { margin-left: 0; }
   .band-opts { grid-template-columns: minmax(0, 1fr); }
   .tt-wrap { grid-template-columns: minmax(0, 1fr); }
-  .tower-col { max-width: 300px; }
+  .tower-col { max-width: 320px; margin: 0 auto; }
   .session { grid-template-columns: 2.4rem minmax(0, 1fr); gap: .6rem; }
   .s-num { width: 2.2rem; height: 2.2rem; font-size: 1rem; }
   .timeline::before { left: 1.25rem; }

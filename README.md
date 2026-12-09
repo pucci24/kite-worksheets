@@ -52,7 +52,10 @@ Some worksheets are offered only for certain ages (for example, Turtle Time for 
 
 The games sync live like everything else, and each one has age-specific cards and talk prompts.
 - **Draw & Guess:** only the drawer sees the secret card on their device. On one shared screen, the drawer taps Peek. After the reveal, a talk prompt turns the round into a conversation, and turns rotate between players.
-- **Talk Tower:** pull blocks to get questions in five color-coded categories. The tower gets wobblier, and can fall.
+- **Talk Tower:** pull blocks to get questions in five color-coded categories. The 3D tower follows real stacking rules, not chance:
+  - A row holds up everything above it only while the weight above sits over the blocks it still has. Keeping the middle block, or both outside blocks, works; a lone edge block or an empty row doesn't.
+  - Pulled blocks go on top, and the top row can't be pulled.
+  - The tower leans when it's close to tipping. When it falls, the card explains which row gave way.
 - **Feelings Match:**
   - Little kids match faces to faces.
   - Kids match faces to feeling words.
