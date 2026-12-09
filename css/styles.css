@@ -692,8 +692,17 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
 .tblock.locked:hover polygon { filter: none; }
 .tblock:focus-visible polygon { stroke: var(--ink); stroke-width: 2.4; }
 .upper { transform-box: view-box; transition: transform .35s ease; }
-.upper.tipped { animation: tip 1.1s cubic-bezier(.55, 0, .8, .35) forwards; }
-@keyframes tip { to { transform: translate(var(--tx), 46px) rotate(var(--tip)); } }
+.upper.sway { transform-box: view-box; animation: sway var(--p) ease-in-out infinite; }
+@keyframes sway {
+  0%, 100% { transform: rotate(calc(var(--a) * -0.45)); }
+  50% { transform: rotate(var(--a)); }
+}
+.fly { transform-box: fill-box; transform-origin: center; animation: fly 1.6s cubic-bezier(.3, .1, .6, 1) forwards; pointer-events: none; }
+@keyframes fly {
+  0% { transform: translate(0, 0) rotate(0); }
+  30% { transform: translate(calc(var(--dx) * .3), var(--up)) rotate(calc(var(--spin) * .35)); }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); opacity: .9; }
+}
 .tt-rule { text-align: center; max-width: 30ch; }
 .tt-note { margin-top: .6rem; font-weight: 700; color: var(--pen); }
 .tt-note.wobble { color: #B45309; }
@@ -774,3 +783,6 @@ textarea.ruled { min-height: calc(var(--lh-rule) * var(--lines, 2)); }
   .callout { border: 2px solid #3F5BD9; }
   .ruled:focus { box-shadow: none; }
 }
+
+/* Let flying tower blocks leave the page without adding scrollbars. */
+#app { overflow: clip; }

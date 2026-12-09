@@ -653,7 +653,7 @@ function gameTower(el, b, ctx, set) {
     if (blk && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pull(+blk.dataset.brick); }
   });
 
-  function towerSVG(rows, cats, fallen, whyCode) {
+  function towerSVG(rows, cats, fallen, whyCode, freshFall) {
     const R = rows.length;
     const U = TOWER_U;
     const W = Math.round(6 * ISO_C * U + 70);
@@ -663,9 +663,9 @@ function gameTower(el, b, ctx, set) {
     const P = (x, y, z) => [cx + (x - z) * ISO_C * U, cy + (x + z) * ISO_S * U - y * U];
     const pt = (x, y, z) => P(x, y, z).map((v) => v.toFixed(1)).join(',');
     const box = (x0, x1, y0, y1, z0, z1, color, attrs = '') => `<g ${attrs}>
-      <polygon points="${[pt(x0, y0, z1), pt(x1, y0, z1), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, -0.24)}"/>
-      <polygon points="${[pt(x1, y0, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x1, y0, z1)].join(' ')}" fill="${shade(color, -0.08)}"/>
-      <polygon points="${[pt(x0, y1, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, 0.28)}"/></g>`;
+      <polygon points="${[pt(x0, y0, z1), pt(x1, y0, z1), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, -0.04)}"/>
+      <polygon points="${[pt(x1, y0, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x1, y0, z1)].join(' ')}" fill="${shade(color, 0.16)}"/>
+      <polygon points="${[pt(x0, y1, z0), pt(x1, y1, z0), pt(x1, y1, z1), pt(x0, y1, z1)].join(' ')}" fill="${shade(color, 0.42)}"/></g>`;
 
     const state = analyzeTower(rows);
     let breakRow = -1; let tipDeg = 0; let pivot = [cx, cy]; let tx = 0;
@@ -686,11 +686,12 @@ function gameTower(el, b, ctx, set) {
       const y = (breakRow + 1) * TOWER_H;
       const alongZ = breakRow % 2 === 0;
       pivot = alongZ ? P(0, y, state.edge) : P(state.edge, y, 0);
-      tipDeg = (alongZ ? -state.dir : state.dir) * Math.min(4, (state.risk - 0.35) * 7);
+      pivot = alongZ ? P(0, y, 0) : P(0, y, 0);
+      tipDeg = (alongZ ? -state.dir : state.dir) * (0.8 + Math.min(4, (state.risk - 0.35) * 8));
     }
 
     const top = R - 1;
-    const rowSVG = (r) => rows[r].map((id, p) => {
+    const rowSVG = (r, fly) => rows[r].map((id, p) => {
       if (id == null) return '';
       const c = TOWER_CATS[cats[id]].c;
       const off = p - 1;
@@ -699,20 +700,32 @@ function gameTower(el, b, ctx, set) {
       const where = r % 2 === 0 ? ['back', 'middle', 'front'][p] : ['left', 'middle', 'right'][p];
       const label = `${TOWER_CATS[cats[id]].name} block, row ${r + 1}, ${where}${locked && !fallen ? ', can’t be pulled yet' : ''}`;
       const attrs = `class="tblock ${locked ? 'locked' : ''}" data-brick="${id}" role="button" tabindex="${fallen ? -1 : 0}" aria-label="${esc(label)}"`;
-      return r % 2 === 0
+      const svgBox = r % 2 === 0
         ? box(-1.48, 1.48, y0, y1, off - 0.47, off + 0.47, c, attrs)
         : box(off - 0.47, off + 0.47, y0, y1, -1.48, 1.48, c, attrs);
+      if (!fly) return svgBox;
+      // Each loose block flies off on its own path, mostly away from the side that gave way.
+      const rnd = rng(id * 7919 + r * 104729 + 13);
+      const side = Math.sign(tipDeg) || (rnd() < 0.5 ? -1 : 1);
+      const dir = rnd() < 0.8 ? side : -side;
+      const dx = Math.round(dir * (500 + rnd() * 900));
+      const up = Math.round(-(120 + rnd() * 260) - (r - breakRow) * 20);
+      const dy = Math.round(500 + rnd() * 700);
+      const spin = Math.round(dir * (240 + rnd() * 720));
+      const delay = Math.round((r - breakRow - 1) * 40 + rnd() * 90);
+      return `<g class="fly" style="--dx:${dx}px;--up:${up}px;--dy:${dy}px;--spin:${spin}deg;animation-delay:${delay}ms">${svgBox}</g>`;
     }).join('');
 
     let lower = ''; let upper = '';
     for (let r = 0; r <= top; r++) {
-      if (breakRow >= 0 && r > breakRow) upper += rowSVG(r); else lower += rowSVG(r);
+      if (breakRow >= 0 && r > breakRow) { if (!fallen || freshFall) upper += rowSVG(r, fallen); } else lower += rowSVG(r);
     }
     const base = box(-1.8, 1.8, -0.32, 0, -1.8, 1.8, '#1F2B4D');
     const groupStyle = `transform-origin:${pivot[0].toFixed(1)}px ${pivot[1].toFixed(1)}px;`;
+    const swayTime = (2.4 - Math.min(1.3, state.risk)).toFixed(2);
     const upperGroup = !upper ? '' : fallen
-      ? `<g class="upper tipped" style="${groupStyle}--tip:${tipDeg}deg;--tx:${tx}px">${upper}</g>`
-      : `<g class="upper" style="${groupStyle}transform:rotate(${tipDeg.toFixed(2)}deg)">${upper}</g>`;
+      ? `<g class="upper scatter">${upper}</g>`
+      : `<g class="upper sway" style="${groupStyle}--a:${tipDeg.toFixed(2)}deg;--p:${swayTime}s">${upper}</g>`;
     return { svg: `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px" aria-hidden="false">${base}${lower}${upperGroup}</svg>`, risk: state.risk };
   }
 
@@ -736,8 +749,10 @@ function gameTower(el, b, ctx, set) {
     const sig = `${seed}|${encode(rows)}|${fallen}|${why}`;
     let risk = analyzeTower(rows).risk;
     if (sig !== lastSig || force === true) {
-      const out = towerSVG(rows, cats, fallen, why);
+      const freshFall = fallen && lastSig !== '' && !lastSig.includes('|true|');
+      const out = towerSVG(rows, cats, fallen, why, freshFall);
       towerEl.innerHTML = out.svg;
+      towerEl.querySelectorAll('.fly').forEach((g) => g.addEventListener('animationend', () => g.remove(), { once: true }));
       risk = out.risk;
       lastSig = sig;
     }
