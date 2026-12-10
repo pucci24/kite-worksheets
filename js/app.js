@@ -116,7 +116,7 @@ function download(name, data) {
 
 // ── Connection help ─────────────────────────────────────────────────
 const CONNECT_TIPS = `<ul class="plain tips">
-  <li>Put both devices on the same Wi-Fi. A phone on cellular data usually can’t link to a laptop on Wi-Fi.</li>
+  <li>Devices on different networks (a phone on cellular, a laptop on Wi-Fi) connect through a relay server. If that fails, putting both on the same Wi-Fi is the most reliable fix.</li>
   <li>Guest, school and clinic Wi-Fi often block devices from talking to each other. A home network or a phone hotspot that both devices join usually works.</li>
   <li>On a Mac, open System Settings, then Privacy &amp; Security, then Local Network, and switch on the browser you’re using (or the Claude app).</li>
   <li>Keep the grown-up’s Kite page open and the screen awake while the child joins.</li>
@@ -138,7 +138,8 @@ async function runCheck(btn) {
   out.innerHTML = `<ul class="check-list">
     ${line(r.service, 'Reaches the service that introduces the two devices', 'Can’t reach the service that introduces the two devices. Check the internet connection, or try another network.')}
     ${line(r.route, 'Can find a route to other devices', 'Can’t find a route to other devices. This network may block live connections.')}
-  </ul><p class="hint">${r.service && r.route ? 'This device looks ready. If joining still fails, check that both devices are on the same Wi-Fi.' : 'Fix the item marked ✗, then try joining again.'}</p>`;
+    ${r.relay === null ? '' : line(r.relay, 'Relay server works, so devices on different networks can connect', 'Can’t reach the relay server. Devices on different networks may not connect.')}
+  </ul><p class="hint">${r.service && r.route ? 'This device looks ready. If joining still fails, try putting both devices on the same Wi-Fi.' : 'Fix the item marked ✗, then try joining again.'}</p>`;
   btn.disabled = false; btn.textContent = 'Check again';
 }
 
@@ -556,14 +557,14 @@ function renderSettings() {
     </section>
     <section class="panel">
       <h2>Live sessions</h2>
-      <p>Live sessions link two devices directly. Both need to be on the same Wi-Fi, and some guest, school or clinic networks block it.</p>
+      <p>Live sessions link two devices directly when they can, and through a relay server when they’re on different networks. The same Wi-Fi is still the most reliable.</p>
       ${connectionHelp(true)}
     </section>
     <section class="panel">
       <h2>Privacy</h2>
       <ul class="plain">
         <li>Kite has no accounts and no server. Children’s work never leaves this device unless you download it.</li>
-        <li>Live sessions connect the two devices directly and are encrypted. A free public service (PeerJS) introduces the devices to each other but never receives worksheet contents.</li>
+        <li>Live sessions connect the two devices directly and are encrypted. A free public service (PeerJS) introduces the devices to each other, and when they’re on different networks a relay server (Metered) passes the encrypted connection along. Neither can read worksheet contents.</li>
         <li>You approve everyone who joins, and only the worksheet you have open is shared.</li>
         <li>Use first names or nicknames, and check your organization’s privacy requirements before using Kite with clients.</li>
       </ul>
@@ -810,7 +811,7 @@ async function startSession(resuming = false) {
     onPeers: (list) => { S.peers = list; refreshLive(); },
     onLinkFailed: () => toast(/Mac/.test(navigator.platform)
       ? 'A device found this session but couldn’t link up. On this Mac, open System Settings, then Privacy & Security, then Local Network, and switch on this browser.'
-      : 'A device found this session but couldn’t link up. Make sure both are on the same Wi-Fi.', 'error'),
+      : 'A device found this session but couldn’t link up. Try putting both on the same Wi-Fi.', 'error'),
     onLeave: (id, info, admitted) => {
       if (S.knocks.delete(id)) renderKnocks();
       if (info && admitted && !S.session?.peers().some((p) => p.id === info.token)) {
@@ -899,7 +900,7 @@ function openSessionModal() {
     <div class="link-row"><input class="input" readonly value="${esc(link)}" aria-label="Join link"><button type="button" class="btn" data-copy>Copy link</button></div>
     <h3>In this session</h3>
     <ul class="peer-list" data-peerlist>${peerListHTML()}</ul>
-    <p class="hint">Both devices need to be on the same Wi-Fi. You’ll be asked before anyone joins, and only the worksheet you have open is shared.</p>
+    <p class="hint">Any network works; the same Wi-Fi is most reliable. You’ll be asked before anyone joins, and only the worksheet you have open is shared.</p>
     ${connectionHelp()}
     <div class="row-end"><button type="button" class="btn danger push-left" data-end>End session</button><button type="button" class="btn primary" data-close>Done</button></div>`,
   (box) => {
@@ -968,7 +969,7 @@ function renderJoin(opts = {}) {
 
 function joinError(e) {
   if (e?.code === 'notfound') return 'We couldn’t find that room code. Check it with your grown-up, and make sure their Kite page is still open.';
-  if (e?.code === 'ice') return 'Found the session, but couldn’t link the two devices. Put both on the same Wi-Fi and try again.';
+  if (e?.code === 'ice') return 'Found the session, but couldn’t link the two devices. Try putting both on the same Wi-Fi, then join again.';
   if (e?.code === 'nolib') return 'Live sessions couldn’t load. Check this device’s internet connection and try again.';
   return 'Couldn’t reach the live-session service. Check this device’s internet connection and try again.';
 }
@@ -1097,7 +1098,7 @@ function renderGuest() {
   switch (g.status) {
     case 'connecting':
       return waitScreen('Connecting…', g.stage === 'link'
-        ? 'Found the session. Linking the two devices…<br><span class="slow-hint">Taking a while? Both devices need to be on the same Wi-Fi.</span>'
+        ? 'Found the session. Linking the two devices…<br><span class="slow-hint">Taking a while? Putting both devices on the same Wi-Fi usually helps.</span>'
         : 'Looking for the session…');
     case 'knocking': return waitScreen('Knock knock!', `Waiting for your grown-up to let you in, ${esc(g.info.name)}.`);
     case 'denied': return waitScreen('Not this time', 'Your grown-up didn’t let this one in. Check the room code and try again.', '<a class="btn primary" href="#/join" data-reset>Try again</a>');

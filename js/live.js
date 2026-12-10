@@ -3,7 +3,7 @@
 // the two browsers; worksheet data flows directly between them, encrypted).
 // A BroadcastChannel transport (?transport=local) lets two tabs talk for testing.
 
-import { EXTRA_ICE_SERVERS } from './config.js';
+import { EXTRA_ICE_SERVERS, METERED_APP, METERED_API_KEY } from './config.js';
 
 const PREFIX = 'kite-worksheets-v1-';
 // Address-lookup (STUN) servers help two devices find a direct route to each other.
@@ -12,7 +12,24 @@ const ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   ...EXTRA_ICE_SERVERS,
 ];
-const PEER_OPTIONS = { debug: 1, config: { iceServers: ICE_SERVERS } };
+// Relay (TURN) servers from Metered's Open Relay, fetched fresh for each session.
+let relayCache = null;
+async function relayServers() {
+  if (!METERED_APP || !METERED_API_KEY) return [];
+  if (relayCache && relayCache.until > Date.now()) return relayCache.list;
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 5000);
+    const res = await fetch(`https://${METERED_APP}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(METERED_API_KEY)}`, { signal: ctl.signal });
+    clearTimeout(t);
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+    relayCache = { list, until: Date.now() + 30 * 60 * 1000 };
+    return list;
+  } catch { return []; }
+}
+async function iceServers() { return [...ICE_SERVERS, ...(await relayServers())]; }
+async function peerOptions() { return { debug: 1, config: { iceServers: await iceServers() } }; }
 
 // Calls onFail if the two devices find each other but can't open a route.
 function watchIce(c, onFail) {
@@ -69,11 +86,12 @@ function unpacker(onMsg) {
 
 // ── Transports ──────────────────────────────────────────────────────
 class PeerTransport {
-  host(code, h) {
+  async host(code, h) {
+    const options = await peerOptions();
     return new Promise((resolve, reject) => {
       if (!window.Peer) return reject(err('nolib', 'Live sessions could not load.'));
       let opened = false;
-      const peer = new window.Peer(PREFIX + code.toLowerCase(), PEER_OPTIONS);
+      const peer = new window.Peer(PREFIX + code.toLowerCase(), options);
       this.peer = peer;
       peer.on('open', () => { opened = true; resolve(); });
       peer.on('connection', (c) => {
@@ -97,14 +115,15 @@ class PeerTransport {
     });
   }
 
-  join(code, h) {
+  async join(code, h) {
+    const options = await peerOptions();
     return new Promise((resolve, reject) => {
       if (!window.Peer) return reject(err('nolib', 'Live sessions could not load.'));
       let done = false;
       let stage = 'find';
       const finish = (fn, v) => { if (!done) { done = true; clearTimeout(timer); fn(v); } };
       const fail = (code) => { peer.destroy(); finish(reject, err(code)); };
-      const peer = new window.Peer(PEER_OPTIONS);
+      const peer = new window.Peer(options);
       this.peer = peer;
       h.onStage?.(stage);
       const timer = setTimeout(() => fail(stage === 'link' ? 'ice' : 'network'), 18000);
@@ -320,17 +339,19 @@ export class GuestSession {
 // Can this device reach the service that introduces devices, and can it
 // discover a route to the internet? Returns plain booleans.
 export async function checkConnection() {
-  const out = { service: false, route: false, localNet: false };
+  const out = { service: false, route: false, localNet: false, relay: null };
+  const servers = await iceServers();
+  const hasRelay = servers.length > ICE_SERVERS.length;
   const service = new Promise((resolve) => {
     if (!window.Peer) return resolve(false);
-    const p = new window.Peer(PEER_OPTIONS);
+    const p = new window.Peer({ debug: 1, config: { iceServers: servers } });
     const t = setTimeout(() => { p.destroy(); resolve(false); }, 8000);
     p.on('open', () => { clearTimeout(t); p.destroy(); resolve(true); });
     p.on('error', () => { clearTimeout(t); p.destroy(); resolve(false); });
   });
   const route = (async () => {
     try {
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: servers });
       pc.createDataChannel('check');
       const types = new Set();
       const done = new Promise((resolve) => {
@@ -340,8 +361,8 @@ export async function checkConnection() {
       await pc.setLocalDescription(await pc.createOffer());
       await done;
       pc.close();
-      return { route: types.has('srflx') || types.has('relay'), localNet: types.has('host') };
-    } catch { return { route: false, localNet: false }; }
+      return { route: types.has('srflx') || types.has('relay'), localNet: types.has('host'), relay: hasRelay ? types.has('relay') : null };
+    } catch { return { route: false, localNet: false, relay: hasRelay ? false : null }; }
   })();
   out.service = await service;
   Object.assign(out, await route);

@@ -90,21 +90,18 @@ While connected:
 
 **How it works:** the devices connect directly to each other over WebRTC using [PeerJS](https://peerjs.com). PeerJS's free public server only introduces the two browsers to each other. Worksheet data goes straight between the devices, encrypted, and is saved only on the therapist's device. The child's device stores nothing except the name and buddy they typed, for convenience.
 
-### Networks: keep both devices on the same Wi-Fi
+### Networks
 
-Kite doesn't use a relay server, so the two devices have to be able to reach each other directly.
-- **Same home Wi-Fi:** usually works.
-- **Phone on cellular data with a laptop on Wi-Fi:** often fails.
-- **Guest, school or clinic Wi-Fi:** often fails, because these networks block devices from talking to each other. A phone hotspot that both devices join is a good workaround.
-- **On a Mac (macOS 15 and later):** open System Settings → Privacy & Security → Local Network and switch on the browser you're using. Otherwise the Mac can't reach other devices on the Wi-Fi.
+Devices on the same Wi-Fi connect straight to each other. Devices on different networks (a phone on cellular data, a laptop on clinic Wi-Fi) connect through a relay (TURN) server from [Metered's Open Relay](https://www.metered.ca/tools/openrelay/). The relay only passes along encrypted data and can't read it.
 
-If a device can't connect, the join screen says which step failed: it couldn't find the session, or it found the session but couldn't link the devices. The therapist also sees a notice when a device found the session but couldn't link. **Trouble connecting?**, on the join screen, in the session window and in Settings, lists these tips and has a **Check this device** button.
-
-To make connections work on any network later, add a relay (TURN) server in [`js/config.js`](js/config.js). Metered's Open Relay has a free plan, but it needs an account. The relay only passes along encrypted data and can't read it.
+- **Relay allowance:** the account is on Metered's free trial, 500 MB a month. A worksheet session uses very little, but if the allowance runs out the relay pauses until next month and only same-Wi-Fi sessions work. There's no card on file, so it can't charge anything.
+- **Settings:** the app name and API key are in [`js/config.js`](js/config.js). They're public, which is how Metered expects browser apps to use them. If the key is ever abused, delete the credential in the Metered dashboard and make a new one.
+- **On a Mac (macOS 15 and later):** open System Settings → Privacy & Security → Local Network and switch on the browser you're using, or same-Wi-Fi connections can fail.
+- **Trouble connecting?** The "Check this device" button in the live-session panel tests the introduction service, direct routes and the relay.
 
 ## Privacy notes
 
-- There are no accounts, no analytics and no server. Fonts and libraries are bundled in the repo, so the page makes no third-party requests except the PeerJS connection during a live session.
+- There are no accounts, no analytics and no server. Fonts and libraries are bundled in the repo, so the page makes no third-party requests except the PeerJS and Metered relay connections during a live session.
 - The therapist approves everyone who joins. Only the worksheet currently open is shared, never the child list or other children's work.
 - Use first names or nicknames.
 - **This is not a HIPAA-compliant records system.** Check your organization's requirements before using it with client information, and keep backups somewhere appropriate.
@@ -153,7 +150,7 @@ js/widgets.js       Renders worksheet blocks; drawing canvas
 js/worksheets.js    The worksheet library and age-group handling
 js/plans.js         Session plan tracks
 js/live.js          Room codes, PeerJS / BroadcastChannel transports, host and guest sessions, connection check
-js/config.js        Optional relay (TURN) servers for live sessions
+js/config.js        Metered relay (TURN) settings for live sessions
 js/store.js         IndexedDB storage, backup and restore
 js/art.js           SVG drawing templates and the Kite mark
 vendor/             PeerJS 1.5.5 (MIT), qrcode-generator 1.5.2 (MIT)
