@@ -17,7 +17,7 @@ const GROWNUP_AVATARS = ['🌻', '🌈', '⭐', '🍀', '🌙', '☀️', '🦉'
 const TAG_COLORS = ['#E5484D', '#2E9BDB', '#3FA45B', '#7C5CE0', '#F28C28', '#E0559A', '#14A5A0'];
 const HOST_COLOR = '#6B48D6';
 const CHEERS = ['👍', '❤️', '😂', '🎉', '🤔', '🙌'];
-const CONTENT_OPS = new Set(['field', 'stroke-start', 'stroke-pts', 'stroke-end', 'stamp', 'undo', 'clear']);
+const CONTENT_OPS = new Set(['field', 'stroke-start', 'stroke-pts', 'stroke-end', 'stamp', 'fill', 'undo', 'clear']);
 const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
 const S = {
@@ -771,6 +771,9 @@ function renderSettings() {
 function sanitizeStroke(s) {
   const out = { id: String(s.id).slice(0, 60), by: String(s.by || '').slice(0, 40) };
   if (s.wipe) return { ...out, wipe: 1 };
+  if (Array.isArray(s.f)) {
+    return { ...out, c: /^#[0-9a-f]{6}$/i.test(s.c) ? s.c : '#1F2B4D', f: s.f.map((loop) => loop.map((n) => Math.round(n))) };
+  }
   if (s.s) {
     return { ...out, s: String(s.s).slice(0, 8), x: +s.x || 0, y: +s.y || 0, size: Math.max(20, Math.min(200, +s.size || 80)) };
   }
@@ -793,6 +796,7 @@ function mutate(rec, op) {
       else rec.fields[op.key] = op.value;
       return 0;
     case 'stroke-start':
+    case 'fill':
     case 'stamp': {
       const arr = (rec.strokes[op.canvas] ||= []);
       if (arr.some((s) => s.id === op.stroke.id)) return false;
@@ -801,7 +805,7 @@ function mutate(rec, op) {
     }
     case 'stroke-pts': {
       const s = rec.strokes[op.canvas] && findStroke(rec.strokes[op.canvas], op.id);
-      if (!s || s.s || s.wipe) return false;
+      if (!s?.p) return false; // gone, or a sticker or fill
       const prev = s.p.length;
       if (prev > 40000) return false;
       for (const n of op.p) s.p.push(Math.round(n));
@@ -836,7 +840,7 @@ function reflect(op, prev) {
   if (!ctl) return;
   switch (op.type) {
     case 'field': ctl.updateField(op.key, v.rec.fields[op.key]); break;
-    case 'stroke-start': case 'stamp': ctl.pad(op.canvas)?.drawFrom(op.stroke.id, 0); break;
+    case 'stroke-start': case 'stamp': case 'fill': ctl.pad(op.canvas)?.drawFrom(op.stroke.id, 0); break;
     case 'stroke-pts': ctl.pad(op.canvas)?.drawFrom(op.id, Math.max(0, prev / 2 - 1)); break;
     case 'undo': case 'clear': ctl.pad(op.canvas)?.redraw(); break;
     case 'status': updateStatusUI(); break;
@@ -1125,6 +1129,12 @@ function validOp(m) {
   }
   if (!KEY.test(m.canvas)) return false;
   if (m.type === 'stroke-pts') return typeof m.id === 'string' && Array.isArray(m.p) && m.p.length <= 6000 && m.p.every(Number.isFinite);
+  if (m.type === 'fill') {
+    const f = m.stroke?.f;
+    return typeof m.stroke?.id === 'string' && Array.isArray(f) && f.length > 0 && f.length <= 300
+      && f.every((loop) => Array.isArray(loop) && loop.length >= 6 && loop.length % 2 === 0 && loop.every(Number.isFinite))
+      && f.reduce((n, loop) => n + loop.length, 0) <= 12000;
+  }
   if (m.type === 'stroke-start' || m.type === 'stamp') {
     const st = m.stroke;
     return !!st && typeof st.id === 'string' && (typeof st.s === 'string' ? Number.isFinite(st.x) && Number.isFinite(st.y) : Array.isArray(st.p) && st.p.slice(0, 2).every(Number.isFinite));

@@ -102,7 +102,7 @@ function cleanRecord(r) {
   }
   const strokes = {};
   for (const [k, list] of Object.entries(isObj(r.strokes) ? r.strokes : {})) {
-    if (Array.isArray(list)) strokes[k] = list.filter((s) => isObj(s) && (s.s || s.wipe || Array.isArray(s.p)));
+    if (Array.isArray(list)) strokes[k] = list.filter((s) => isObj(s) && (s.s || s.wipe || Array.isArray(s.p) || (Array.isArray(s.f) && s.f.every(Array.isArray))));
   }
   const out = { fields, strokes, status: ['done', 'started'].includes(r.status) ? r.status : 'new', updated: +r.updated || 0 };
   if (['little', 'kid', 'teen'].includes(r.band)) out.band = r.band;

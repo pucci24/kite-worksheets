@@ -3,6 +3,7 @@
 // record and calls back into the controller (updateField, pad redraw) for local and
 // remote edits alike.
 
+import { findArea, areaPath } from './fill.js';
 import { background, figure } from './art.js';
 
 export const CRAYONS = [
@@ -80,6 +81,7 @@ const ICON = {
   undo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 7H4V2M4.5 7A8 8 0 1 1 4 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   redo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 7h5V2M19.5 7A8 8 0 1 0 20 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bucket: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M19.6 13.2c1.3 2 2 3.2 2 4.2a2 2 0 0 1-4 0c0-1 .7-2.2 2-4.2z" fill="var(--pick)" stroke="#1F2B4D" stroke-width="1.4"/><path d="M10.2 4.2l8.6 8.6-7.4 7.4a2 2 0 0 1-2.8 0l-5.8-5.8a2 2 0 0 1 0-2.8z" fill="#fff" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M3.6 13h15l-7.2 7.2a2 2 0 0 1-2.8 0l-5.8-5.8c-.4-.4-.4-1 .8-1.4z" fill="var(--pick)"/><path d="M10.2 4.2l8.6 8.6-7.4 7.4a2 2 0 0 1-2.8 0l-5.8-5.8a2 2 0 0 1 0-2.8zM10.2 4.2L7.6 1.6" fill="none" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   eraser: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 16l9-9 6 6-6 6H6z" fill="#F7A9C4" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l3-3 6 6-3 3" fill="#fff" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 20h9" stroke="#1F2B4D" stroke-width="2" stroke-linecap="round"/></svg>',
 };
 
@@ -112,6 +114,7 @@ function drawArea(key, aspect, bg, label) {
         ${SIZES.map((s, i) => `<button type="button" class="tool size" data-size="${i}" aria-pressed="${i === 1}" aria-label="${['Thin', 'Medium', 'Thick'][i]}"><span style="--d:${6 + i * 6}px"></span></button>`).join('')}
       </div>
       <div class="tool-group" role="group" aria-label="Tools">
+        <button type="button" class="tool" data-tool="fill" aria-pressed="false" aria-label="Fill bucket" title="Fill bucket: tap an area to color it in">${ICON.bucket}</button>
         <button type="button" class="tool" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser">${ICON.eraser}</button>
         <button type="button" class="tool" data-tool="stamp" aria-pressed="false" aria-label="Stickers" title="Stickers"><span class="emoji-ico">⭐</span></button>
         <button type="button" class="tool" data-more aria-expanded="false" aria-label="Skin and hair colors" title="Skin and hair colors"><span class="skin-ico"></span></button>
@@ -330,6 +333,7 @@ class DrawPad {
 
   redraw() {
     const g = this.g;
+    this.layers = null;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
@@ -343,11 +347,49 @@ class DrawPad {
     const s = this.strokes.find((x) => x.id === id);
     if (!s || !this.scale) return;
     this.g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.layers?.fills.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.layers?.lines.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     this.paint(s, fromPt);
   }
 
   paint(s, fromPt) {
+    if (s.f) { this.paintFill(s); return; }
+    this.mark(this.g, s, fromPt);
+    if (this.layers) {
+      this.mark(this.layers.lines, s, fromPt);
+      if (s.e) this.mark(this.layers.fills, s, fromPt); // the eraser takes off color too
+    }
+  }
+
+  // Fills live on their own layer under the lines, so a new color fully covers the old
+  // one and tucks under the crayon edge. The layers are only made once there's a fill.
+  paintFill(s) {
+    const { width, height } = this.canvas;
+    const layer = () => { const c = document.createElement('canvas'); c.width = width; c.height = height; return c.getContext('2d'); };
+    if (!this.layers) {
+      this.layers = { fills: layer(), lines: layer() };
+      this.layers.lines.drawImage(this.canvas, 0, 0);
+    }
+    const { fills, lines } = this.layers;
+    const path = areaPath(s.f);
+    fills.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    lines.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    fills.fillStyle = s.c; fills.strokeStyle = s.c;
+    fills.lineWidth = 5; fills.lineJoin = 'round';
+    fills.fill(path, 'evenodd'); fills.stroke(path);
+    lines.save();
+    lines.globalCompositeOperation = 'destination-out'; // crayon being colored over
+    lines.fill(path, 'evenodd');
+    lines.restore();
     const g = this.g;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, width, height);
+    g.drawImage(fills.canvas, 0, 0); g.drawImage(lines.canvas, 0, 0);
+    g.restore();
+  }
+
+  mark(g, s, fromPt) {
     if (s.s) {
       g.save();
       g.globalCompositeOperation = 'source-over';
@@ -374,6 +416,42 @@ class DrawPad {
     g.restore();
   }
 
+  // The printed outlines as a picture, without labels or the dotted grid, so color
+  // stops at lines but runs behind words.
+  printed() {
+    this.printedImg ||= new Promise((resolve) => {
+      const svg = this.stage.querySelector('svg.bg');
+      if (!svg?.childElementCount) { resolve(null); return; }
+      const copy = svg.cloneNode(true);
+      copy.querySelectorAll('text, [fill^="url("]').forEach((el) => el.remove());
+      copy.setAttribute('width', this.W); copy.setAttribute('height', this.H);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+    });
+    return this.printedImg;
+  }
+
+  async fillAt(id, x, y) {
+    const img = await this.printed();
+    if (!this.canvas.width) return;
+    const { W, H, color } = this;
+    // Already this color here, so there's nothing to do (a double tap, usually).
+    const px = this.g.getImageData(Math.min(this.canvas.width - 1, Math.round(x * this.scale)), Math.min(this.canvas.height - 1, Math.round(y * this.scale)), 1, 1).data;
+    if (px[3] === 255 && [1, 3, 5].every((i, n) => Math.abs(parseInt(color.slice(i, i + 2), 16) - px[n]) < 3)) return;
+    const flat = document.createElement('canvas');
+    flat.width = W; flat.height = H;
+    const g = flat.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    if (img) g.drawImage(img, 0, 0, W, H);
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(this.canvas, 0, 0, W, H);
+    const f = findArea(g.getImageData(0, 0, W, H).data, W, H, x, y);
+    if (!f) return;
+    this.ctx.emit({ type: 'fill', canvas: this.key, stroke: { id, by: this.ctx.me.id, c: color, f } });
+  }
+
   pos(e) {
     const r = this.canvas.getBoundingClientRect();
     return [
@@ -395,6 +473,7 @@ class DrawPad {
         this.ctx.emit({ type: 'stamp', canvas: this.key, stroke: { id, by: this.ctx.me.id, s: this.stampChar, x, y, size: STAMP_SIZES[this.size] } });
         return;
       }
+      if (this.tool === 'fill') { this.fillAt(id, x, y); return; }
       cv.setPointerCapture?.(e.pointerId);
       const eraser = this.tool === 'eraser';
       this.cur = { id, pointer: e.pointerId };
@@ -429,16 +508,18 @@ class DrawPad {
     moreBtn.addEventListener('click', () => { skinTray.hidden = !skinTray.hidden; moreBtn.setAttribute('aria-expanded', String(!skinTray.hidden)); });
     const setColor = (c) => {
       this.color = c;
-      crayons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === c && this.tool === 'pen')));
+      r.style.setProperty('--pick', c); // the paint in the bucket
+      crayons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === c && (this.tool === 'pen' || this.tool === 'fill'))));
     };
     const setTool = (t) => {
       this.tool = t;
       r.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
       r.querySelector('.stamp-tray').hidden = t !== 'stamp';
       this.stage.dataset.tool = t;
+      if (t === 'fill') this.printed(); // have it ready for the first tap
       setColor(this.color);
     };
-    crayons.forEach((b) => b.addEventListener('click', () => { setTool('pen'); setColor(b.dataset.color); }));
+    crayons.forEach((b) => b.addEventListener('click', () => { if (this.tool !== 'fill') setTool('pen'); setColor(b.dataset.color); }));
     r.querySelectorAll('[data-size]').forEach((b) => b.addEventListener('click', () => {
       this.size = +b.dataset.size;
       r.querySelectorAll('[data-size]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -461,6 +542,7 @@ class DrawPad {
       const s = this.redoStack.pop();
       if (s?.wipe) this.ctx.emit({ type: 'clear', canvas: this.key, id: s.id, by: s.by });
       else if (s?.s) this.ctx.emit({ type: 'stamp', canvas: this.key, stroke: s });
+      else if (s?.f) this.ctx.emit({ type: 'fill', canvas: this.key, stroke: s });
       else if (s) {
         this.ctx.emit({ type: 'stroke-start', canvas: this.key, stroke: { ...s, p: s.p.slice(0, 2) } });
         for (let i = 2; i < s.p.length; i += 4000) this.ctx.emit({ type: 'stroke-pts', canvas: this.key, id: s.id, p: s.p.slice(i, i + 4000) });

@@ -27,7 +27,7 @@ It's a static site with no build step and no server, so it runs on GitHub Pages 
 - Emoji choice cards and statement sorting (helpful or unhelpful, green flag or red flag)
 - Bingo cards, a feelings thermometer and 0–10 scales
 - Tables, including a fear ladder, and a mood-week grid
-- Drawing canvases with crayons, three brush sizes, an eraser, stickers, skin and hair colors, undo and redo (clearing can be undone too), plus traced templates such as a body outline, iceberg, volcano, traffic light, worry jar, two houses and space circles.
+- Drawing canvases with crayons, three brush sizes, a fill bucket, an eraser, stickers, skin and hair colors, undo and redo (clearing can be undone too), plus traced templates such as a body outline, iceberg, volcano, traffic light, worry jar, two houses and space circles.
 - Guided steps with a timer, and a breathing balloon with two patterns.
 
 ### Age groups
@@ -172,6 +172,7 @@ js/app.js           Screens, routing, saving, live-session glue
 js/widgets.js       Renders worksheet blocks; drawing canvas
 js/worksheets.js    The worksheet library and age-group handling
 js/plans.js         Session plan tracks
+js/fill.js          Fill bucket: finds the area to color, closing small gaps
 js/progress.js      Progress charts, past work and private notes
 js/live.js          Room codes, PeerJS / BroadcastChannel transports, host and guest sessions, connection check
 js/config.js        Metered relay (TURN) settings for live sessions

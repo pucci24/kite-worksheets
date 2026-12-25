@@ -7,7 +7,7 @@ import { EXTRA_ICE_SERVERS, METERED_APP, METERED_API_KEY } from './config.js';
 
 // Bump when messages between devices change, so an out-of-date tab is told to refresh
 // instead of quietly missing things.
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 const PREFIX = 'kite-worksheets-v1-';
 // Address-lookup (STUN) servers help two devices find a direct route to each other.
 const ICE_SERVERS = [
