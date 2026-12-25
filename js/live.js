@@ -5,6 +5,9 @@
 
 import { EXTRA_ICE_SERVERS, METERED_APP, METERED_API_KEY } from './config.js';
 
+// Bump when messages between devices change, so an out-of-date tab is told to refresh
+// instead of quietly missing things.
+export const PROTOCOL = 2;
 const PREFIX = 'kite-worksheets-v1-';
 // Address-lookup (STUN) servers help two devices find a direct route to each other.
 const ICE_SERVERS = [
@@ -46,7 +49,8 @@ function watchIce(c, onFail) {
 const ANIMALS = ['OTTER', 'PANDA', 'TIGER', 'KOALA', 'ZEBRA', 'LLAMA', 'MOOSE', 'SHARK', 'WHALE', 'EAGLE',
   'BUNNY', 'PUPPY', 'CAMEL', 'HIPPO', 'RHINO', 'SLOTH', 'GECKO', 'ROBIN', 'BISON', 'HORSE', 'GOOSE',
   'MOUSE', 'LEMUR', 'CRANE', 'FINCH', 'SQUID', 'TAPIR', 'OWLET'];
-const GUEST_COLORS = ['#F28C28', '#2E9BDB', '#3FA45B', '#E0559A', '#E5484D'];
+// Dark enough for white name labels to stay readable.
+const GUEST_COLORS = ['#B85400', '#1F75B0', '#2B7F43', '#B8337D', '#C2303A'];
 
 export const normalizeCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const formatCode = (s) => {
@@ -138,7 +142,7 @@ class PeerTransport {
         const pcWatch = setInterval(() => {
           const pc = c.peerConnection;
           if (done || !pc) { if (done) clearInterval(pcWatch); return; }
-          if (pc.remoteDescription && stage === 'find') { stage = 'link'; h.onStage?.(stage); clearInterval(pcWatch); }
+          if (pc.remoteDescription) { if (stage === 'find') { stage = 'link'; h.onStage?.(stage); } clearInterval(pcWatch); }
         }, 150);
       });
       peer.on('error', (e) => {
@@ -154,6 +158,7 @@ class LocalTransport {
   host(code, h) {
     this.ch = new BroadcastChannel('kite-local-' + code);
     const conns = new Map();
+    window.addEventListener('pagehide', () => conns.forEach((c) => c.close()));
     this.ch.onmessage = ({ data: m }) => {
       if (m.to !== 'host') return;
       if (m.kind === 'connect') {
@@ -207,7 +212,7 @@ export class HostSession {
   }
 
   async start(preferred) {
-    const attempts = preferred ? [preferred, preferred, preferred, null, null, null] : [null, null, null, null, null];
+    const attempts = preferred ? [...Array(6).fill(preferred), null, null, null] : [null, null, null, null, null];
     let lastErr;
     for (const pref of attempts) {
       const code = pref || newCode();
@@ -245,6 +250,7 @@ export class HostSession {
         token: String(msg.token || id).slice(0, 40),
         name: String(msg.name || 'Guest').slice(0, 30),
         avatar: String(msg.avatar || '🙂').slice(0, 8),
+        old: msg.v !== PROTOCOL,
       };
       this.h.onKnock(id, g.info);
       return;
@@ -261,9 +267,11 @@ export class HostSession {
     for (const [otherId, o] of this.guests) {
       if (otherId !== id && o.info?.token === g.info.token) { o.conn.close(); this.guests.delete(otherId); }
     }
+    this.colors ||= new Map(); // a child keeps their color when they come back
     g.admitted = true;
-    g.color = GUEST_COLORS[this.colorIx++ % GUEST_COLORS.length];
-    g.send({ type: 'welcome', you: { id: g.info.token, color: g.color }, ...payload });
+    if (!this.colors.has(g.info.token)) this.colors.set(g.info.token, GUEST_COLORS[this.colorIx++ % GUEST_COLORS.length]);
+    g.color = this.colors.get(g.info.token);
+    g.send({ type: 'welcome', v: PROTOCOL, you: { id: g.info.token, color: g.color }, ...payload });
     this.broadcastPeers();
   }
 
@@ -326,7 +334,7 @@ export class GuestSession {
       onClose: () => { if (!this.closed) { this.closed = true; this.h.onClose(); } },
     });
     this.send = packer((m) => conn.send(m));
-    this.send({ type: 'hello', ...this.info });
+    this.send({ type: 'hello', v: PROTOCOL, ...this.info });
   }
 
   leave() {

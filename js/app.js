@@ -1,8 +1,9 @@
 import { WORKSHEETS, CATEGORIES, BANDS, byId, catById, bandById, sheetFor, bestBand, offers, bandsOf, agesText } from './worksheets.js';
 import { TRACKS } from './plans.js';
-import { store, uid } from './store.js';
-import { HostSession, GuestSession, normalizeCode, formatCode, checkConnection } from './live.js';
+import { store, uid, hasWork } from './store.js';
+import { HostSession, GuestSession, normalizeCode, formatCode, checkConnection, PROTOCOL } from './live.js';
 import { renderWorksheet, esc, speakButton, speak } from './widgets.js';
+import { progressHTML, noteCard, longDay, stampOf } from './progress.js';
 import { kiteMark, kiteHero } from './art.js';
 
 const $app = document.getElementById('app');
@@ -14,7 +15,8 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const KID_AVATARS = ['🦊', '🐼', '🐯', '🐨', '🦁', '🐸', '🐙', '🦄', '🐢', '🐧', '🐰', '🐶', '🐱', '🦖', '🐳', '🦉', '🐝', '🦋', '🐬', '🐻'];
 const GROWNUP_AVATARS = ['🌻', '🌈', '⭐', '🍀', '🌙', '☀️', '🦉', '🐢', '🌳', '🪁'];
 const TAG_COLORS = ['#E5484D', '#2E9BDB', '#3FA45B', '#7C5CE0', '#F28C28', '#E0559A', '#14A5A0'];
-const HOST_COLOR = '#7C5CE0';
+const HOST_COLOR = '#6B48D6';
+const CHEERS = ['👍', '❤️', '😂', '🎉', '🤔', '🙌'];
 const CONTENT_OPS = new Set(['field', 'stroke-start', 'stroke-pts', 'stroke-end', 'stamp', 'undo', 'clear']);
 const GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
@@ -32,6 +34,14 @@ const S = {
   liveAllowed: false,
   showAllAges: false,
   g: null,               // guest state
+  vid: 0,                // host: which "view" is open; edits carry it so late ones can't land elsewhere
+  prev: null,            // host: the view before this one, for edits still on their way
+  onBreak: false,
+  asks: new Map(),       // host: guest token -> name, asking for a break
+  here: '',              // address of the page on screen
+  scroll: new Map(),     // address -> scroll position, to come back to the same place
+  find: '',
+  childView: false,
 };
 let routeToken = 0;
 let resumeCode = null;
@@ -41,12 +51,14 @@ const go = (hash) => { if (location.hash === hash) route(); else location.hash =
 const hostInfo = () => ({ name: store.meta.grownup.name || 'Grown-up', avatar: store.meta.grownup.avatar || '🌻', color: HOST_COLOR });
 const me = () => (S.role === 'guest' ? S.g.me : { id: 'host', ...hostInfo() });
 const peerById = (id) => S.peers.find((p) => p.id === id);
-const today = () => new Date().toISOString().slice(0, 10);
+// The date where the person is, not in UTC.
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const setTitle = (t) => { document.title = t ? `${t} – Kite` : 'Kite – therapy worksheets for kids'; };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'child';
 const rot = (id) => (([...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5) - 2) * 0.7;
 const minutesText = (m) => (typeof m === 'number' ? `About ${m} minutes` : m);
 
-function toast(msg, kind = '') {
+function toast(msg, kind = '', action = null) {
   let box = document.getElementById('toasts');
   if (!box) {
     box = document.createElement('div');
@@ -57,8 +69,14 @@ function toast(msg, kind = '') {
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-btn'; b.textContent = action.label;
+    b.addEventListener('click', () => { t.remove(); action.run(); });
+    t.appendChild(b);
+  }
   box.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => t.remove(), action ? 60000 : kind === 'error' ? 8000 : 4000);
 }
 
 let openModal = null;
@@ -70,19 +88,26 @@ function modal(html, onMount, { onClose } = {}) {
   $layer.appendChild(back);
   const box = back.firstElementChild;
   const prevFocus = document.activeElement;
+  const head = box.querySelector('h2');
+  if (head) { head.id = 'modal-title'; box.setAttribute('aria-labelledby', 'modal-title'); }
+  $app.inert = true;
   const m = { box };
   const onKey = (e) => { if (e.key === 'Escape') m.close(); };
   m.close = (val) => {
     if (openModal !== m) return;
     openModal = null;
+    $app.inert = false;
     back.remove();
     document.removeEventListener('keydown', onKey);
     prevFocus?.focus?.({ preventScroll: true });
     onClose?.(val);
   };
   document.addEventListener('keydown', onKey);
+  // Close on a press that starts on the backdrop, not when a drag inside ends there.
+  let downOnBack = false;
+  back.addEventListener('pointerdown', (e) => { downOnBack = e.target === back; });
   back.addEventListener('click', (e) => {
-    if (e.target === back || e.target.closest('[data-close]')) m.close();
+    if ((e.target === back && downOnBack) || e.target.closest('[data-close]')) m.close();
   });
   openModal = m;
   onMount?.(box, m.close);
@@ -179,6 +204,7 @@ function refreshLive() {
   const list = $layer.querySelector('[data-peerlist]');
   if (list) list.innerHTML = peerListHTML();
   S.view?.ctl?.refreshGames?.();
+  renderDock();
 }
 
 function setView(v) {
@@ -189,26 +215,45 @@ function setView(v) {
 }
 
 // ── Routing (therapist / parent side) ───────────────────────────────
+const parts = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+
 function route() {
   if (S.role === 'guest') return renderGuest();
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  closeModal();
+  flushNotes();
+  if (S.here) S.scroll.set(S.here, window.scrollY);
+  S.here = location.hash;
+  const p = parts();
   const t = ++routeToken;
   window.scrollTo(0, 0);
-  if (parts[0] === 'join') return renderJoin();
-  if (parts[0] === 'kids') return renderKids();
-  if (parts[0] === 'settings') return renderSettings();
-  if (parts[0] === 'kid' && parts[1]) {
-    const c = store.client(parts[1]);
+  if (!(p[0] === 'kid' && byId[p[2]])) setChildView(false);
+  if (p[0] === 'join') return renderJoin();
+  if (p[0] === 'kids') return renderKids();
+  if (p[0] === 'settings') return renderSettings();
+  if (p[0] === 'kid' && p[1]) {
+    const c = store.client(p[1]);
     if (!c) return go('#/kids');
-    if (parts[2] === 'plan') return renderPlan(c, t);
-    if (parts[2] && byId[parts[2]]) return renderSheetHost(c, byId[parts[2]], t);
+    if (p[2] === 'plan') return renderPlan(c, t);
+    if (p[2] === 'progress') return renderProgress(c, t);
+    if (p[2] && byId[p[2]]) return renderSheetHost(c, byId[p[2]], t, +p[3] || null);
     return renderLibrary(c, t);
   }
   return renderHome();
 }
+const comeBack = () => window.scrollTo(0, S.scroll.get(S.here) || 0);
+
+// Re-render the page without losing the person's place.
+async function keepPlace(fn) {
+  const y = window.scrollY;
+  const el = document.activeElement;
+  const sel = el && $app.contains(el) && (el.id ? `#${CSS.escape(el.id)}` : [...el.attributes].filter((a) => a.name.startsWith('data-') || ['name', 'value'].includes(a.name)).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join(''));
+  await fn();
+  window.scrollTo(0, y);
+  if (sel) $app.querySelector(sel)?.focus({ preventScroll: true });
+}
 
 function renderHome() {
-  setView(null); setHostView(null);
+  setView(null); setHostView(null); setTitle('');
   S.liveAllowed = false;
   $app.innerHTML = `<main class="home">
     <section class="hero">
@@ -226,8 +271,6 @@ function renderHome() {
 
 const bandOf = (c) => (c?.band && bandById[c.band] ? c.band : 'kid');
 const bandLabel = (id) => `${bandById[id].name}, ${bandById[id].ages}`;
-// Which age-group version of a worksheet to show for this child.
-const effectiveBand = (c, ws) => bestBand(ws, store.record(c.id, ws.id).band || bandOf(c));
 
 function nametag(c, i) {
   const prog = Object.values(c.progress || {});
@@ -236,12 +279,12 @@ function nametag(c, i) {
   const meta = done || going ? `${done} done, ${going} in progress` : 'No worksheets yet';
   return `<a class="nametag" href="#/kid/${c.id}" style="--tag:${TAG_COLORS[i % TAG_COLORS.length]};--r:${rot(c.id)}deg">
     <span class="nt-hello">Hello, my name is</span>
-    <span class="nt-body"><span class="nt-avatar" aria-hidden="true">${c.avatar}</span><span class="nt-name">${esc(c.name)}</span></span>
+    <span class="nt-body"><span class="nt-avatar" aria-hidden="true">${esc(c.avatar)}</span><span class="nt-name">${esc(c.name)}</span></span>
     <span class="nt-meta">${esc(bandLabel(bandOf(c)))}<br>${meta}</span></a>`;
 }
 
 function renderKids() {
-  setView(null); setHostView(null);
+  setView(null); setHostView(null); setTitle('Children');
   const kids = store.clients;
   $app.innerHTML = topbar([{ label: 'Children' }]) + `<main class="wrap">
     <div class="page-head"><h1>Who are we working with?</h1>
@@ -250,7 +293,20 @@ function renderKids() {
       ${kids.map((c, i) => nametag(c, i)).join('')}
       <button class="nametag add" type="button" data-add><span class="plus" aria-hidden="true">+</span>Add a child</button>
     </div>
+    ${backupNote()}
   </main>`;
+}
+
+// Work lives only in this browser, so nudge now and then for a backup.
+function backupNote() {
+  const worked = store.clients.some((c) => Object.keys(c.progress || {}).length || Object.keys(c.past || {}).length);
+  if (!worked) return '';
+  const last = store.meta.lastBackup;
+  const first = Math.min(...store.clients.map((c) => c.created || Date.now()));
+  const days = Math.floor((Date.now() - (last || first)) / 864e5);
+  if (days < 14) return '';
+  return `<p class="backup-note">${last ? `Your last backup was ${days} days ago.` : 'You haven’t made a backup yet.'} This work is only in this browser.
+    <button type="button" class="btn small on-felt" data-export-all>Download backup</button></p>`;
 }
 
 function childDialog(existing) {
@@ -309,7 +365,7 @@ function statusSticker(st) {
 function kidHead(c, title) {
   const vals = Object.values(c.progress || {});
   return `<div class="kid-head">
-    <span class="kid-avatar" aria-hidden="true">${c.avatar}</span>
+    <span class="kid-avatar" aria-hidden="true">${esc(c.avatar)}</span>
     <div class="kid-title"><h1>${title}</h1>
       <p><span class="band-pill">${esc(bandLabel(bandOf(c)))}</span> ${vals.filter((s) => s === 'done').length} done, ${vals.filter((s) => s === 'started').length} in progress</p></div>
     <div class="kid-actions">
@@ -318,36 +374,57 @@ function kidHead(c, title) {
     </div>
   </div>
   <nav class="lib-tabs" aria-label="View">
-    <a href="#/kid/${c.id}" ${location.hash.endsWith('/plan') ? '' : 'aria-current="page"'}>Worksheets</a>
-    <a href="#/kid/${c.id}/plan" ${location.hash.endsWith('/plan') ? 'aria-current="page"' : ''}>Session plan</a>
+    ${[['', 'Worksheets'], ['/plan', 'Session plan'], ['/progress', 'Progress<span class="wide-only"> and notes</span>']].map(([path, label]) => `<a href="#/kid/${c.id}${path}" ${location.hash === `#/kid/${c.id}${path}` ? 'aria-current="page"' : ''}>${label}</a>`).join('')}
   </nav>`;
 }
 
+const isPinned = (c, id) => (c.pins || []).includes(id);
+const pinButton = (c, w, title) => `<button type="button" class="pin" data-pin="${w.id}" aria-pressed="${isPinned(c, w.id)}" aria-label="Pin ${esc(title)}" title="${isPinned(c, w.id) ? 'Unpin' : 'Pin to the top'}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4z M12 15v6" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>`;
+
 function sheetCard(c, w, band, status, other = false) {
   const s = sheetFor(w, band);
-  return `<a class="sheet-card ${other ? 'other-age' : ''}" href="#/kid/${c.id}/${w.id}" style="--r:${rot(w.id)}deg;--cat:${catById[w.cat].color}">
+  const n = store.copies(c.id, w.id).length;
+  const find = [s.title, s.approach, catById[w.cat].name, s.intro, s.guide.why].join(' ').toLowerCase();
+  return `<div class="sheet-card ${other ? 'other-age' : ''}" data-find="${esc(find)}" style="--r:${rot(w.id)}deg;--cat:${catById[w.cat].color}">
     <span class="tape" aria-hidden="true"></span>
     <span class="sc-emoji" aria-hidden="true">${w.emoji}</span>
-    <span class="sc-title">${esc(s.title)}</span>
-    <span class="sc-meta">${esc(agesText(bandsOf(w)))}</span>
-    ${statusSticker(status)}
-  </a>`;
+    <a class="sc-title" href="#/kid/${c.id}/${w.id}">${esc(s.title)}</a>
+    <span class="sc-meta">${esc(agesText(bandsOf(w)))}${n ? `<br>${n} past ${n === 1 ? 'copy' : 'copies'}` : ''}</span>
+    ${statusSticker(status)}${pinButton(c, w, s.title)}
+  </div>`;
 }
 
-async function renderLibrary(c, t) {
+const miniCard = (c, id, band, st) => `<a class="s-item ${st || ''}" href="#/kid/${c.id}/${id}" style="--cat:${catById[byId[id].cat].color}">
+  <span class="s-emoji" aria-hidden="true">${byId[id].emoji}</span><span class="s-title">${esc(sheetFor(byId[id], band).title)}</span>
+  <span class="s-st">${st === 'done' ? '★ Done' : st === 'started' ? 'In progress' : 'Not started'}</span></a>`;
+
+function shelf(c, band) {
+  const prog = c.progress || {};
+  const pins = (c.pins || []).filter((id) => byId[id]);
+  const going = Object.keys(prog).filter((id) => prog[id] === 'started' && byId[id] && !pins.includes(id))
+    .sort((a, b) => (store.record(c.id, b).updated || 0) - (store.record(c.id, a).updated || 0)).slice(0, 6);
+  const part = (title, ids) => (ids.length ? `<div class="shelf-part"><h2>${title}</h2><div class="s-items">${ids.map((id) => miniCard(c, id, band, prog[id])).join('')}</div></div>` : '');
+  const inner = part('Pinned', pins) + part('In progress', going);
+  return inner ? `<section class="shelf" aria-label="Quick access">${inner}</section>` : '';
+}
+
+async function renderLibrary(c, t, { stay = false } = {}) {
   setView(null);
   await store.loadClient(c.id);
   if (t !== routeToken) return;
+  setTitle(`${c.name}’s worksheets`);
   const prog = c.progress || {};
   const band = bandOf(c);
   const visible = (w) => S.showAllAges || offers(w, band);
   const hidden = WORKSHEETS.filter((w) => !offers(w, band)).length;
-  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${c.avatar} ${esc(c.name)}` }], { live: true }) + `
+  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${esc(c.avatar)} ${esc(c.name)}` }], { live: true }) + `
   <main class="wrap">
     ${kidHead(c, `${esc(c.name)}’s worksheets`)}
+    ${shelf(c, band)}
     <div class="lib-tools">
-      <nav class="cat-jump" aria-label="Jump to a topic">${CATEGORIES.filter((cat) => WORKSHEETS.some((w) => w.cat === cat.id && visible(w))).map((cat) => `<button type="button" class="jump" style="--cat:${cat.color}" data-jump="${cat.id}">${esc(cat.name)}</button>`).join('')}</nav>
+      <label class="find"><span class="sr">Search worksheets</span><input class="input" type="search" data-find-box placeholder="Search: sleep, anger, DBT…" value="${esc(S.find)}" autocomplete="off"></label>
       ${hidden ? `<label class="toggle"><input type="checkbox" data-allages ${S.showAllAges ? 'checked' : ''}> Also show ${hidden} for other ages</label>` : ''}
+      <nav class="cat-jump" aria-label="Jump to a topic">${CATEGORIES.filter((cat) => WORKSHEETS.some((w) => w.cat === cat.id && visible(w))).map((cat) => `<button type="button" class="jump" style="--cat:${cat.color}" data-jump="${cat.id}">${esc(cat.name)}</button>`).join('')}</nav>
     </div>
     ${CATEGORIES.map((cat) => {
       const list = WORKSHEETS.filter((w) => w.cat === cat.id && visible(w));
@@ -356,22 +433,75 @@ async function renderLibrary(c, t) {
         <h2 id="h-${cat.id}">${esc(cat.name)}</h2>
         <div class="sheets">${list.map((w) => sheetCard(c, w, band, prog[w.id], !offers(w, band))).join('')}</div></section>`;
     }).join('')}
+    <p class="no-find" data-nofind role="status" hidden></p>
   </main>`;
+  applyFind();
   setHostView(c, null);
+  if (!stay) comeBack();
 }
 
-// ── Session plan ────────────────────────────────────────────────────
+function applyFind() {
+  const words = S.find.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  $app.querySelectorAll('.cat').forEach((sec) => {
+    let n = 0;
+    sec.querySelectorAll('.sheet-card').forEach((card) => { card.hidden = !words.every((w) => card.dataset.find.includes(w)); if (!card.hidden) n++; });
+    sec.hidden = !n; shown += n;
+  });
+  const jump = $app.querySelector('.cat-jump');
+  if (jump) jump.hidden = words.length > 0;
+  const none = $app.querySelector('[data-nofind]');
+  if (none) { none.hidden = shown > 0; none.textContent = shown ? '' : `No worksheets match “${S.find}”. Try a feeling, a topic or an approach, like “worry” or “CBT”.`; }
+}
+
+// ── Progress and notes ──────────────────────────────────────────────
+async function renderProgress(c, t) {
+  setView(null);
+  await store.loadClient(c.id);
+  const notes = await store.notes(c.id);
+  if (t !== routeToken) return;
+  setTitle(`${c.name}’s progress`);
+  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${esc(c.avatar)} ${esc(c.name)}`, href: `#/kid/${c.id}` }, { label: 'Progress and notes' }], { live: true }) + `
+  <main class="wrap progress">
+    ${kidHead(c, `${esc(c.name)}’s progress`)}
+    ${progressHTML(c, bandOf(c), notes)}
+  </main>`;
+  setHostView(c, null);
+  comeBack();
+}
+
+let noteSave = null; // { cid, list, timer }
+function flushNotes() {
+  if (!noteSave) return;
+  clearTimeout(noteSave.timer);
+  store.saveNotes(noteSave.cid, noteSave.list);
+  noteSave = null;
+}
+async function editNotes(change, wait = 0) {
+  const cid = S.hostView?.cid;
+  if (!cid) return;
+  const list = (await store.notes(cid)).slice();
+  change(list);
+  store.notesCache.set(cid, list);
+  if (noteSave && noteSave.cid !== cid) flushNotes();
+  clearTimeout(noteSave?.timer);
+  noteSave = { cid, list, timer: setTimeout(flushNotes, wait) };
+}
+
+// ── Session plan ──// ── Session plan ────────────────────────────────────────────────────
 function planFor(c) {
   const band = bandOf(c);
   const tracks = TRACKS.filter((tr) => !tr.bands || tr.bands.includes(band));
   const plan = { start: '', every: 7, ...(c.plan || {}) };
   const track = tracks.find((tr) => tr.id === plan.track) || tracks[0];
   const prog = c.progress || {};
-  const sessions = track.sessions.map((s) => {
+  const sessions = track.sessions.map((s, i) => {
     const items = [...new Set(s.items
       .map((it) => (typeof it === 'string' ? it : it[band]))
       .filter((id) => id && byId[id] && offers(byId[id], band)))];
-    return { ...s, items, done: items.length > 0 && items.every((id) => prog[id] === 'done') };
+    const mark = plan.marks?.[track.id]?.[i];
+    const worked = items.length > 0 && items.every((id) => prog[id] === 'done' || c.past?.[id] === 'done');
+    return { ...s, items, mark, worked, skipped: mark === 'skip', done: mark === 'done' || mark === 'skip' || (worked && mark !== 'open') };
   });
   return { band, tracks, track, plan, sessions };
 }
@@ -384,15 +514,16 @@ function sessionDate(plan, i) {
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-async function renderPlan(c, t) {
+async function renderPlan(c, t, { stay = false } = {}) {
   setView(null);
   await store.loadClient(c.id);
   if (t !== routeToken) return;
+  setTitle(`${c.name}’s session plan`);
   const { band, tracks, track, plan, sessions } = planFor(c);
   const prog = c.progress || {};
   const nextIdx = sessions.findIndex((s) => !s.done);
   const doneCount = sessions.filter((s) => s.done).length;
-  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${c.avatar} ${esc(c.name)}`, href: `#/kid/${c.id}` }, { label: 'Session plan' }], { live: true }) + `
+  $app.innerHTML = topbar([{ label: 'Children', href: '#/kids' }, { label: `${esc(c.avatar)} ${esc(c.name)}`, href: `#/kid/${c.id}` }, { label: 'Session plan' }], { live: true }) + `
   <main class="wrap">
     ${kidHead(c, `${esc(c.name)}’s session plan`)}
     <section class="plan-setup" aria-labelledby="plan-focus">
@@ -413,36 +544,41 @@ async function renderPlan(c, t) {
     <ol class="timeline">
       ${sessions.map((s, i) => {
         const date = sessionDate(plan, i);
-        return `<li class="session ${s.done ? 'done' : ''} ${i === nextIdx ? 'next' : ''}">
-          <span class="s-num" aria-hidden="true">${s.done ? '✓' : i + 1}</span>
+        return `<li class="session ${s.done ? 'done' : ''} ${s.skipped ? 'skipped' : ''} ${i === nextIdx ? 'next' : ''}">
+          <span class="s-num" aria-hidden="true">${s.skipped ? '–' : s.done ? '✓' : i + 1}</span>
           <div class="s-card">
             <div class="s-head"><h3>Session ${i + 1}: ${esc(s.title)}</h3>
-              ${date ? `<span class="s-date">${esc(date)}</span>` : ''}${i === nextIdx ? '<span class="s-next">Up next</span>' : ''}${s.done ? '<span class="sr">Done</span>' : ''}</div>
+              ${date ? `<span class="s-date">${esc(date)}</span>` : ''}${i === nextIdx ? '<span class="s-next">Up next</span>' : ''}${s.skipped ? '<span class="s-date">Skipped</span>' : s.done ? '<span class="sr">Done</span>' : ''}</div>
             <p class="s-goal">${esc(s.goal)}</p>
-            <div class="s-items">${s.items.map((id) => {
-              const w = byId[id];
-              const st = prog[id];
-              return `<a class="s-item ${st || ''}" href="#/kid/${c.id}/${id}" style="--cat:${catById[w.cat].color}">
-                <span class="s-emoji" aria-hidden="true">${w.emoji}</span><span class="s-title">${esc(sheetFor(w, band).title)}</span>
-                <span class="s-st">${st === 'done' ? '★ Done' : st === 'started' ? 'In progress' : 'Not started'}</span></a>`;
-            }).join('')}</div>
+            <div class="s-items">${s.items.map((id) => miniCard(c, id, band, prog[id] || (c.past?.[id] === 'done' ? 'done' : ''))).join('')}</div>
             <p class="s-home"><strong>Between sessions.</strong> ${esc(s.home)}</p>
             ${s.note ? `<p class="s-note">${esc(s.note)}</p>` : ''}
+            <div class="s-acts">${s.done
+              ? `<button type="button" class="link-btn" data-mark="open" data-i="${i}">Reopen this session</button>`
+              : `<button type="button" class="link-btn" data-mark="done" data-i="${i}">Mark session done</button><button type="button" class="link-btn" data-mark="skip" data-i="${i}">Skip it</button>`}</div>
           </div></li>`;
       }).join('')}
     </ol>
-    <p class="plan-foot">This is a suggested order, not a protocol. Skip, repeat or reorder sessions to fit ${esc(c.name)}, and mark worksheets done to move the plan along.</p>
+    <p class="plan-foot">This is a suggested order, not a protocol. Skip or repeat sessions to fit ${esc(c.name)}. A session finishes when its worksheets are done, or when you mark it done.</p>
   </main>`;
   setHostView(c, null);
+  if (!stay) comeBack();
+}
+
+// The next unfinished worksheet in the child's chosen plan.
+function nextInPlan(c, wsId) {
+  if (!c.plan?.track) return null;
+  const prog = c.progress || {};
+  const { sessions, band } = planFor(c);
+  const id = sessions.filter((s) => !s.done).flatMap((s) => s.items).find((x) => x !== wsId && prog[x] !== 'done');
+  return id ? { id, title: sheetFor(byId[id], band).title } : null;
 }
 
 async function savePlan(patch) {
   const c = store.client(S.hostView?.cid);
   if (!c) return;
   await store.updateClient(c.id, { plan: { start: '', every: 7, ...(c.plan || {}), ...patch } });
-  const y = window.scrollY;
-  await renderPlan(c, routeToken);
-  window.scrollTo(0, y);
+  await keepPlace(() => renderPlan(c, routeToken, { stay: true }));
 }
 
 // ── Worksheets ──────────────────────────────────────────────────────
@@ -453,7 +589,7 @@ function sheetHead(s) {
   </header>`;
 }
 
-function guideNote(s) {
+function guideNote(s, c, w, ts) {
   const open = matchMedia('(min-width: 1181px)').matches ? 'open' : '';
   const versions = BANDS.filter((b) => s.bands.includes(b.id));
   return `<aside class="note" aria-label="Notes for the grown-up"><details ${open}>
@@ -469,54 +605,99 @@ function guideNote(s) {
     </dl>
     <p><strong>Why it helps.</strong> ${esc(s.guide.why)}</p>
     <p><strong>How to use it.</strong> ${esc(s.guide.how)}</p>
+    ${copiesHTML(c, w, ts)}
   </details></aside>`;
+}
+
+function copiesHTML(c, w, ts) {
+  const list = store.copies(c.id, w.id);
+  if (!list.length) return '';
+  const days = list.map((x) => x.rec.updated || x.ts);
+  return `<div class="copies"><h2>Copies</h2><ul>
+    <li><a href="#/kid/${c.id}/${w.id}" ${ts ? '' : 'aria-current="page"'}>Current copy</a></li>
+    ${list.map((x) => `<li><a href="#/kid/${c.id}/${w.id}/${x.ts}" ${x.ts === ts ? 'aria-current="page"' : ''}>${esc(stampOf(x.rec.updated || x.ts, days))}${x.rec.status === 'done' ? ', done' : ''}</a></li>`).join('')}</ul></div>`;
 }
 
 const doneLabel = (rec) => (rec.status === 'done' ? '<span aria-hidden="true">★</span> Done' : 'Mark as done');
 
-async function renderSheetHost(c, w, t) {
+async function renderSheetHost(c, w, t, ts = null) {
   setView(null);
   await store.loadClient(c.id);
   if (t !== routeToken) return;
-  const rec = store.record(c.id, w.id);
-  const sheet = sheetFor(w, effectiveBand(c, w));
+  const past = ts ? store.copy(c.id, w.id, ts) : null;
+  if (ts && !past) { go(`#/kid/${c.id}/${w.id}`); return; }
+  const rec = past || store.record(c.id, w.id);
+  const sheet = sheetFor(w, bestBand(w, rec.band || bandOf(c)));
+  setTitle(sheet.title);
+  const when = past ? stampOf(rec.updated || ts, store.copies(c.id, w.id).map((x) => x.rec.updated || x.ts)) : '';
   $app.innerHTML = topbar([
     { label: 'Children', href: '#/kids' },
-    { label: `${c.avatar} ${esc(c.name)}`, href: `#/kid/${c.id}` },
+    { label: `${esc(c.avatar)} ${esc(c.name)}`, href: `#/kid/${c.id}` },
     { label: esc(sheet.title) },
   ], { live: true }) + `
   <main class="desk">
-    <article class="paper sheet" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+    <article class="paper sheet ${past ? 'is-past' : ''}" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+      <p class="print-head">${esc(c.name)}, ${esc(when || longDay(rec.updated || Date.now()))}</p>
+      ${past ? `<p class="past-note">Copy from ${esc(when)}. It’s kept as it was, so it can’t be changed.</p>` : ''}
       ${sheetHead(sheet)}
       <div class="blocks"></div>
       <footer class="sheet-foot">
-        <button type="button" class="btn ${rec.status === 'done' ? 'is-done' : 'primary'}" data-done title="${rec.status === 'done' ? 'Select to reopen' : ''}">${doneLabel(rec)}</button>
+        ${past ? `<a class="btn primary" href="#/kid/${c.id}/${w.id}">Go to the current copy</a>
         <button type="button" class="btn" data-print>Print</button>
-        <span class="saved-note">Saved on this device as you go</span>
+        <button type="button" class="btn danger push-right" data-delcopy>Delete this copy</button>`
+    : `<button type="button" class="btn ${rec.status === 'done' ? 'is-done' : 'primary'}" data-done title="${rec.status === 'done' ? 'Select to reopen' : ''}">${doneLabel(rec)}</button>
+        <button type="button" class="btn" data-fresh ${hasWork(rec) ? '' : 'hidden'}>Start a fresh copy</button>
+        <button type="button" class="btn" data-print>Print</button>
+        <button type="button" class="btn" data-childview>Child view</button>
+        <span class="saved-note" data-saved>Saved on this device as you go</span>
+        <p class="next-up" data-nextup></p>`}
       </footer>
     </article>
-    ${guideNote(sheet)}
+    ${guideNote(sheet, c, w, ts)}
   </main>`;
-  mountSheet(sheet, rec, { cid: c.id });
-  setHostView(c, w.id);
+  mountSheet(sheet, rec, { cid: c.id, past: !!past, ts });
+  updateStatusUI();
+  setHostView(c, w.id, { rec, ts, when });
 }
 
 function mountSheet(sheet, rec, extra = {}) {
   const paper = $app.querySelector('.paper.sheet');
+  const blocks = paper.querySelector('.blocks');
   setView({ wsId: sheet.id, rec, paper, ctl: null, band: sheet.band, ...extra });
   const view = S.view;
-  view.ctl = renderWorksheet(paper.querySelector('.blocks'), sheet, {
+  const c = extra.cid ? store.client(extra.cid) : null;
+  view.ctl = renderWorksheet(blocks, sheet, {
     rec: () => rec,
     me: me(),
     emit: (op) => applyOp({ ...op, ws: sheet.id }, 'local'),
     onFocus: (key) => sendRaw({ type: 'focus', ws: sheet.id, key, by: me().id }),
     peers: () => (S.role ? S.peers : []),
+    pair: () => (c ? [{ id: 'host', ...hostInfo() }, { id: 'kid', name: c.name, avatar: c.avatar, color: '#B85400' }] : null),
+    act: (b, a, i = 0) => sendRaw({ type: 'act', ws: sheet.id, b, a, i, by: me().id }),
+    wins: (peer) => me().id === 'host' || (peer.id !== 'host' && me().id < peer.id),
   });
+  blocks.inert = !!extra.past;
   bindCursor(paper, sheet.id);
   for (const [by, f] of S.focus) {
     const p = peerById(by);
     if (p && f.ws === sheet.id) view.ctl.setLock(f.key, p);
   }
+}
+
+// Hide everything meant for the grown-up when handing the device to a child.
+function setChildView(on) {
+  if (S.childView === on) return;
+  S.childView = on;
+  document.body.classList.toggle('child-view', on);
+  let b = document.getElementById('grownup-btn');
+  if (on && !b) {
+    b = document.createElement('button');
+    b.id = 'grownup-btn'; b.type = 'button'; b.className = 'grownup-btn'; b.textContent = 'Grown-up';
+    b.addEventListener('click', async () => {
+      if (await confirmDialog({ title: 'Are you the grown-up?', body: 'This brings back your notes, the menu and the other children.', yes: 'Yes, show them', no: 'Go back' })) setChildView(false);
+    });
+    $layer.appendChild(b);
+  } else if (!on) b?.remove();
 }
 
 function updateStatusUI() {
@@ -529,12 +710,19 @@ function updateStatusUI() {
     btn.classList.toggle('primary', v.rec.status !== 'done');
     btn.title = v.rec.status === 'done' ? 'Select to reopen' : '';
   }
+  const fresh = $app.querySelector('[data-fresh]');
+  if (fresh) fresh.hidden = !hasWork(v.rec);
+  const up = $app.querySelector('[data-nextup]');
+  if (up) {
+    const next = v.rec.status === 'done' && v.cid ? nextInPlan(store.client(v.cid), v.wsId) : null;
+    up.innerHTML = next ? `Next in the plan: <a href="#/kid/${v.cid}/${next.id}">${esc(next.title)}</a>` : '';
+  }
   const note = $app.querySelector('[data-status]');
   if (note) note.innerHTML = v.rec.status === 'done' ? '<span aria-hidden="true">★</span> All done!' : '';
 }
 
 function renderSettings() {
-  setView(null); setHostView(null);
+  setView(null); setHostView(null); setTitle('Settings');
   const gu = store.meta.grownup;
   $app.innerHTML = topbar([{ label: 'Settings' }]) + `<main class="wrap narrow">
     <section class="panel">
@@ -553,7 +741,8 @@ function renderSettings() {
         <button type="button" class="btn" data-export-all>Download backup</button>
         <label class="btn file-btn">Restore from backup<input type="file" accept="application/json,.json" data-import></label>
       </div>
-      <p class="hint" data-usage></p>
+      <p class="hint">${store.meta.lastBackup ? `Last backup: ${esc(longDay(store.meta.lastBackup))}.` : 'No backup yet.'} <span data-usage></span></p>
+      <p class="hint">Backups include your private notes, so keep the file somewhere safe.</p>
     </section>
     <section class="panel">
       <h2>Live sessions</h2>
@@ -563,9 +752,9 @@ function renderSettings() {
     <section class="panel">
       <h2>Privacy</h2>
       <ul class="plain">
-        <li>Kite has no accounts and no server. Children’s work never leaves this device unless you download it.</li>
+        <li>Kite has no accounts and no server. Children’s work stays on this device unless you download it or share a worksheet in a live session.</li>
         <li>Live sessions connect the two devices directly and are encrypted. A free public service (PeerJS) introduces the devices to each other, and when they’re on different networks a relay server (Metered) passes the encrypted connection along. Neither can read worksheet contents.</li>
-        <li>You approve everyone who joins, and only the worksheet you have open is shared.</li>
+        <li>You approve everyone who joins, and only the worksheet you have open is shared. Your private notes never are.</li>
         <li>Use first names or nicknames, and check your organization’s privacy requirements before using Kite with clients.</li>
       </ul>
     </section>
@@ -581,6 +770,7 @@ function renderSettings() {
 // ── Applying changes (shared by local edits and the network) ────────
 function sanitizeStroke(s) {
   const out = { id: String(s.id).slice(0, 60), by: String(s.by || '').slice(0, 40) };
+  if (s.wipe) return { ...out, wipe: 1 };
   if (s.s) {
     return { ...out, s: String(s.s).slice(0, 8), x: +s.x || 0, y: +s.y || 0, size: Math.max(20, Math.min(200, +s.size || 80)) };
   }
@@ -611,8 +801,9 @@ function mutate(rec, op) {
     }
     case 'stroke-pts': {
       const s = rec.strokes[op.canvas] && findStroke(rec.strokes[op.canvas], op.id);
-      if (!s || s.s) return false;
+      if (!s || s.s || s.wipe) return false;
       const prev = s.p.length;
+      if (prev > 40000) return false;
       for (const n of op.p) s.p.push(Math.round(n));
       return prev;
     }
@@ -624,7 +815,16 @@ function mutate(rec, op) {
       arr.splice(i, 1);
       return 0;
     }
-    case 'clear': rec.strokes[op.canvas] = []; return 0;
+    case 'clear': {
+      // Clearing leaves a marker, so Undo can bring the drawing back. Only the last one counts.
+      const arr = (rec.strokes[op.canvas] ||= []);
+      if (op.hard || !op.id) { rec.strokes[op.canvas] = []; return 0; }
+      if (!arr.length || arr.some((s) => s.id === op.id)) return false;
+      const was = arr.findLastIndex ? arr.findLastIndex((s) => s.wipe) : -1;
+      if (was >= 0) arr.splice(0, was + 1);
+      arr.push({ id: String(op.id).slice(0, 60), by: String(op.by || '').slice(0, 40), wipe: 1 });
+      return 0;
+    }
     case 'status': rec.status = op.status === 'done' ? 'done' : 'started'; return 0;
     default: return false;
   }
@@ -646,17 +846,25 @@ function reflect(op, prev) {
 
 function applyOp(op, source, fromToken = null) {
   const v = S.view;
-  if (!v || v.wsId !== op.ws) return false;
+  if (!v || v.wsId !== op.ws || v.past) return false;
+  const first = !hasWork(v.rec);
   const prev = mutate(v.rec, op);
   if (prev === false) return false;
   reflect(op, prev);
   if (S.role !== 'guest' && v.cid) {
     if (v.rec.status === 'new' && op.type !== 'stroke-end') v.rec.status = 'started';
     store.touch(v.cid, v.wsId);
+    if (first) updateStatusUI();
+    savedNote('Saving…');
   }
   if (source === 'local') transmit(op);
   else if (S.role === 'host') S.session.broadcast(op, fromToken);
   return true;
+}
+
+function savedNote(text, bad = false) {
+  const el = $app.querySelector('[data-saved]');
+  if (el && el.textContent !== text) { el.textContent = text; el.classList.toggle('bad', bad); }
 }
 
 // Outgoing: stroke points are batched; text is throttled per field.
@@ -688,9 +896,21 @@ function transmit(op) {
   flushPts();
   sendRaw(op);
 }
+function flushTx() {
+  flushPts();
+  for (const t of tx.fieldTimers.values()) clearTimeout(t);
+  tx.fieldTimers.clear();
+  for (const o of tx.fieldPending.values()) sendRaw(o);
+  tx.fieldPending.clear();
+}
 function sendRaw(msg) {
-  if (S.role === 'host') S.session.broadcast(msg);
-  else if (S.role === 'guest' && S.session?.send) S.session.send(msg);
+  if (S.role === 'host') S.session.broadcast({ ...msg, vid: S.vid });
+  else if (S.role === 'guest') {
+    const g = S.g;
+    // Work done while the connection is down is kept and sent on return.
+    if (g.status === 'reconnecting') { if (CONTENT_OPS.has(msg.type) && g.queue.length < 5000) g.queue.push(msg); return; }
+    S.session?.send?.({ ...msg, vid: g.vid });
+  }
 }
 
 // ── Presence: soft locks and cursors ────────────────────────────────
@@ -750,21 +970,27 @@ function dropPeer(token) {
 }
 
 // ── Hosting a live session ──────────────────────────────────────────
-function setHostView(c, wsId) {
-  S.hostView = c ? { cid: c.id, wsId } : null;
+function setHostView(c, wsId, { rec = null, ts = null, when = '' } = {}) {
+  flushTx(); // anything typed on the last page still belongs to it
+  S.prev = S.hostView?.rec ? S.hostView : S.prev;
+  S.vid = Math.max(S.vid + 1, Date.now());
+  S.hostView = c ? { cid: c.id, wsId, rec, ts, when, vid: S.vid } : null;
   if (S.role === 'host') {
     S.focus.clear();
     S.session.broadcast({ type: 'view', ...viewPayload() });
   }
+  renderDock();
 }
 
 function viewPayload() {
   const v = S.hostView;
   const c = v && store.client(v.cid);
-  if (!c) return { ws: null, client: null };
-  const client = { name: c.name, avatar: c.avatar };
-  if (!v.wsId) return { ws: null, client };
-  return { ws: v.wsId, client, band: effectiveBand(c, byId[v.wsId]), record: store.record(v.cid, v.wsId) };
+  const base = { ws: null, client: null, vid: S.vid, onBreak: S.onBreak };
+  if (!c) return base;
+  base.client = { name: c.name, avatar: c.avatar };
+  if (!v.wsId) return base;
+  const doc = `${v.cid}/${v.wsId}/${v.ts || store.copies(v.cid, v.wsId).length}`; // same page after a reconnect?
+  return { ...base, ws: v.wsId, doc, past: v.when, band: bestBand(byId[v.wsId], v.rec.band || bandOf(c)), record: v.rec };
 }
 
 function saveLive() {
@@ -803,6 +1029,7 @@ async function startSession(resuming = false) {
   if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
   const sess = new HostSession(TRANSPORT, hostInfo(), {
     onKnock: (id, info) => {
+      if (info.old) { toast(`${info.name}’s device has an older version of Kite open. Ask them to refresh the page and join again.`, 'error'); return; }
       if (S.admitted.has(info.token)) return admitGuest(id, info);
       S.knocks.set(id, info);
       renderKnocks();
@@ -816,6 +1043,7 @@ async function startSession(resuming = false) {
       if (S.knocks.delete(id)) renderKnocks();
       if (info && admitted && !S.session?.peers().some((p) => p.id === info.token)) {
         dropPeer(info.token);
+        if (S.asks.delete(info.token)) renderKnocks();
         S.session?.broadcast({ type: 'focus', ws: null, key: null, by: info.token });
         S.session?.broadcast({ type: 'cursor', ws: null, by: info.token, b: null });
         toast(`${info.name} left the session`);
@@ -823,12 +1051,14 @@ async function startSession(resuming = false) {
     },
   });
   try {
-    const code = await sess.start(resumeCode);
+    const wanted = resumeCode;
+    const code = await sess.start(wanted);
     S.session = sess; S.role = 'host'; S.code = code; S.peers = sess.peers();
     resumeCode = null;
     saveLive();
     refreshLive();
-    if (resuming) toast(`Live session ${formatCode(code)} is running again`);
+    keepAwake();
+    if (resuming && wanted && wanted !== code) { toast(`The old room code couldn’t be used again. The new one is ${formatCode(code)}.`, 'error'); openSessionModal(); } else if (resuming) toast(`Live session ${formatCode(code)} is running again`);
     else openSessionModal();
   } catch (e) {
     console.warn(e);
@@ -843,6 +1073,7 @@ function admitGuest(id, info) {
   S.admitted.add(info.token);
   S.knocks.delete(id);
   saveLive();
+  flushTx();
   S.session.admit(id, { host: hostInfo(), view: viewPayload() });
   renderKnocks();
 }
@@ -851,28 +1082,131 @@ function onGuestMessage(token, msg) {
   if (CONTENT_OPS.has(msg.type)) {
     if (!validOp(msg)) return;
     if (msg.stroke) msg.stroke.by = token;
-    applyOp(msg, 'remote', token);
+    const cur = S.hostView;
+    if (msg.vid === S.vid && S.view && cur?.rec === S.view.rec) { applyOp(msg, 'remote', token); return; }
+    // The grown-up has moved on (or the page is still opening). Save this to the
+    // worksheet it was meant for, never to whatever is on screen now.
+    const home = [cur, S.prev].find((v) => v?.rec && !v.ts && v.vid === msg.vid && v.wsId === msg.ws);
+    if (home && mutate(home.rec, msg) !== false) {
+      if (home.rec.status === 'new') home.rec.status = 'started';
+      store.touchRecord(home.rec, home.cid, home.wsId);
+    }
   } else if (msg.type === 'focus') {
+    if (msg.vid !== S.vid) return;
     applyFocus(token, msg.ws, msg.key || null);
     S.session.broadcast(msg, token);
   } else if (msg.type === 'cursor') {
+    if (msg.vid !== S.vid) return;
     showCursor(token, msg.ws, msg.b, msg.x, msg.y);
     S.session.broadcast(msg, token);
+  } else if (msg.type === 'act') {
+    if (msg.vid !== S.vid) return;
+    S.view?.ctl?.act(msg.b, msg.a, msg.i);
+    S.session.broadcast(msg, token);
+  } else if (msg.type === 'react' && CHEERS.includes(msg.e)) {
+    floatCheer(msg.e, peerById(token));
+    S.session.broadcast({ type: 'react', e: msg.e, by: token }, token);
+  } else if (msg.type === 'askbreak') {
+    const p = peerById(token);
+    if (p && !S.onBreak) { S.asks.set(token, p.name); renderKnocks(); }
+  } else if (msg.type === 'ready') {
+    const p = peerById(token);
+    if (p && S.onBreak) toast(`${p.name} is ready to go on`);
   }
 }
 
+const KEY = /^(?!__)[\w.-]{1,80}$/;
 function validOp(m) {
   if (typeof m.ws !== 'string') return false;
   if (m.type === 'field') {
     const v = m.value;
-    return typeof m.key === 'string' && m.key.length < 80
+    return KEY.test(m.key)
       && (v === null || typeof v === 'boolean' || Number.isFinite(v) || (typeof v === 'string' && v.length <= 4000));
   }
-  if (typeof m.canvas !== 'string') return false;
+  if (!KEY.test(m.canvas)) return false;
   if (m.type === 'stroke-pts') return typeof m.id === 'string' && Array.isArray(m.p) && m.p.length <= 6000 && m.p.every(Number.isFinite);
-  if (m.type === 'stroke-start' || m.type === 'stamp') return !!m.stroke && typeof m.stroke.id === 'string';
+  if (m.type === 'stroke-start' || m.type === 'stamp') {
+    const st = m.stroke;
+    return !!st && typeof st.id === 'string' && (typeof st.s === 'string' ? Number.isFinite(st.x) && Number.isFinite(st.y) : Array.isArray(st.p) && st.p.slice(0, 2).every(Number.isFinite));
+  }
   return true;
 }
+
+// ── Together: cheers, breaks and "look here" ────────────────────────
+function renderDock() {
+  const others = S.peers.length > 1;
+  const on = others && (S.role === 'host' || (S.role === 'guest' && S.g?.status === 'in'));
+  let box = document.getElementById('dock');
+  if (!on) { box?.remove(); return; }
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'dock'; box.className = 'dock'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Together');
+    $layer.appendChild(box);
+  }
+  const open = box.classList.contains('open');
+  const host = S.role === 'host';
+  const canLook = host && !!S.hostView?.wsId;
+  const sig = `${open}${host}${canLook}${S.onBreak}`;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.innerHTML = `<button type="button" class="dock-btn" data-cheers aria-expanded="${open}" aria-label="Send a cheer" title="Send a cheer"><span aria-hidden="true">${open ? '✕' : '🙂'}</span></button>
+    ${open ? CHEERS.map((e) => `<button type="button" class="dock-btn cheer" data-cheer="${e}" aria-label="Send ${e}">${e}</button>`).join('')
+    : `${canLook ? '<button type="button" class="dock-btn wide" data-look title="Scroll the child’s screen to what you’re looking at"><span aria-hidden="true">👀</span> Look here</button>' : ''}
+      ${host ? `<button type="button" class="dock-btn wide" data-break="${S.onBreak ? 'off' : 'on'}"><span aria-hidden="true">${S.onBreak ? '▶️' : '☁️'}</span> ${S.onBreak ? 'End break' : 'Take a break'}</button>`
+    : '<button type="button" class="dock-btn wide" data-askbreak><span aria-hidden="true">✋</span> I need a break</button>'}`}`;
+}
+
+function floatCheer(e, from) {
+  const el = document.createElement('div');
+  el.className = 'cheer-float';
+  el.style.left = `${12 + Math.random() * 76}vw`;
+  el.innerHTML = `<span class="cf-e">${esc(e)}</span>${from ? `<span class="cf-n" style="--c:${from.color}">${esc(from.name)}</span>` : ''}`;
+  $layer.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+function setBreak(on) {
+  S.onBreak = on;
+  S.asks.clear();
+  sendRaw({ type: 'break', on });
+  renderKnocks(); renderDock();
+  if (on) toast('On a break. The child’s screen shows a calm page until you end it.');
+}
+
+// The child's calm page during a break.
+function breakScreen(on) {
+  let el = document.getElementById('break');
+  if (!on) { if (el) { el.remove(); $app.inert = !!openModal; } return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.id = 'break'; el.className = 'break';
+  el.innerHTML = `<div class="paper wait" role="dialog" aria-modal="true" aria-label="Break time"><div class="wait-art" aria-hidden="true">${kiteMark(84, 'bob')}</div>
+    <h1>Break time</h1><p>Take all the time you need. Stretch, get some water or just watch the kite float.</p>
+    <button type="button" class="btn primary" data-ready>I’m ready</button></div>`;
+  $layer.appendChild(el);
+  $app.inert = true;
+  el.querySelector('button').focus();
+}
+
+// Scroll everyone else to the part of the worksheet in the middle of this screen.
+function lookHere() {
+  const blocks = [...(S.view?.paper?.querySelectorAll('[data-b]') || [])];
+  if (!blocks.length) return;
+  const mid = window.innerHeight * 0.42;
+  const dist = (r) => (r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)));
+  const best = blocks.map((b) => [b, dist(b.getBoundingClientRect())]).sort((a, b) => a[1] - b[1])[0][0];
+  sendRaw({ type: 'look', ws: S.view.wsId, b: best.dataset.b });
+  flash(best);
+}
+function flash(el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }
+
+// Keep screens on during a session; a sleeping phone drops the connection.
+let wake = null;
+async function keepAwake() {
+  if (!S.role || document.hidden || (wake && !wake.released)) return;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed or not supported */ }
+}
+const letSleep = () => { wake?.release?.().catch(() => {}); wake = null; };
 
 function joinLink() {
   const extra = TRANSPORT === 'local' ? '&transport=local' : '';
@@ -922,7 +1256,8 @@ async function endSession() {
   if (!ok || S.role !== 'host') return;
   S.session.end();
   S.session = null; S.role = null; S.code = null; S.peers = [];
-  S.admitted.clear(); S.knocks.clear(); S.focus.clear();
+  S.admitted.clear(); S.knocks.clear(); S.focus.clear(); S.asks.clear(); S.onBreak = false;
+  letSleep();
   S.cursors.forEach((el) => el.remove()); S.cursors.clear();
   if (S.view?.ctl) S.view.paper.querySelectorAll('.locked').forEach((w) => S.view.ctl.setLock(w.dataset.wrap, null));
   sessionStorage.removeItem('kite.live');
@@ -943,12 +1278,16 @@ function renderKnocks() {
     <span class="k-av" aria-hidden="true">${esc(info.avatar)}</span>
     <span class="k-txt"><strong>${esc(info.name)}</strong> wants to join</span>
     <button type="button" class="btn small primary" data-admit="${esc(id)}">Let in</button>
-    <button type="button" class="btn small" data-deny="${esc(id)}">Not now</button></div>`).join('');
+    <button type="button" class="btn small" data-deny="${esc(id)}">Not now</button></div>`).join('')
+    + [...S.asks].map(([id, name]) => `<div class="knock" role="group" aria-label="${esc(name)} needs a break">
+    <span class="k-av" aria-hidden="true">✋</span><span class="k-txt"><strong>${esc(name)}</strong> needs a break</span>
+    <button type="button" class="btn small primary" data-break="on">Take a break</button>
+    <button type="button" class="btn small" data-askno="${esc(id)}">In a minute</button></div>`).join('');
 }
 
 // ── Joining as a guest ──────────────────────────────────────────────
 function renderJoin(opts = {}) {
-  setView(null);
+  setView(null); setTitle('Join');
   const code = opts.code ?? params.get('join') ?? '';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('kite.kid') || '{}'); } catch {}
@@ -979,7 +1318,8 @@ async function joinSession(code, name, avatar) {
   if (!token) { token = uid(); sessionStorage.setItem('kite.token', token); }
   try { localStorage.setItem('kite.kid', JSON.stringify({ name, avatar })); } catch {}
   S.role = 'guest';
-  S.g = { status: 'connecting', code, info: { token, name, avatar }, me: { id: token, name, avatar, color: '#F28C28' }, host: null, wsId: null, rec: null, client: null, retries: 0 };
+  S.g = { status: 'connecting', code, info: { token, name, avatar }, me: { id: token, name, avatar, color: '#F28C28' }, host: null, wsId: null, rec: null, client: null, retries: 0, queue: [], vid: 0, doc: null };
+  sessionStorage.setItem('kite.guest', JSON.stringify({ code, name, avatar }));
   renderGuest();
   await connectGuest();
 }
@@ -993,13 +1333,17 @@ async function connectGuest() {
     onStage: (stage) => { if (S.g === g && g.status === 'connecting') { g.stage = stage; renderGuest(); } },
   });
   try {
+    g.linking = true;
     await sess.connect();
+    g.linking = false;
     if (S.g !== g) { sess.leave(); return; }
     S.session = sess;
     if (g.status === 'connecting') { g.status = 'knocking'; renderGuest(); } else if (g.status === 'reconnecting') banner('Waiting to be let back in…');
   } catch (e) {
+    g.linking = false;
     if (S.g !== g) return;
     if (g.status === 'reconnecting') return scheduleReconnect();
+    sessionStorage.removeItem('kite.guest');
     S.role = null; S.g = null; S.session = null;
     renderJoin({ code: g.code, error: joinError(e), errorCode: e?.code });
   }
@@ -1007,10 +1351,13 @@ async function connectGuest() {
 
 function onGuestClosed() {
   const g = S.g;
-  if (!g || ['ended', 'denied', 'lost', 'reconnecting'].includes(g.status)) return;
+  if (!g || ['ended', 'denied', 'lost', 'old'].includes(g.status)) return;
+  if (g.status === 'reconnecting') { if (!g.linking) scheduleReconnect(); return; } // dropped again before being let back in
   if (g.status === 'knocking' || g.status === 'connecting') { g.status = 'lost'; renderGuest(); return; }
+  flushTx();
   g.status = 'reconnecting';
-  banner('Connection lost. Reconnecting…');
+  banner('Connection lost. You can keep going while we reconnect…');
+  renderDock();
   scheduleReconnect();
 }
 
@@ -1019,7 +1366,8 @@ function scheduleReconnect() {
   if (!g) return;
   g.retries++;
   if (g.retries > 20) { g.status = 'lost'; banner(null); renderGuest(); return; }
-  setTimeout(() => { if (S.g === g && g.status === 'reconnecting') connectGuest(); }, 2000);
+  clearTimeout(g.retry);
+  g.retry = setTimeout(() => { if (S.g === g && g.status === 'reconnecting' && !g.linking) connectGuest(); }, 2000);
 }
 
 function banner(text) {
@@ -1038,40 +1386,58 @@ function onHostMessage(msg) {
   if (!g) return;
   switch (msg.type) {
     case 'welcome':
+      if (msg.v !== PROTOCOL) { g.status = 'old'; S.session?.leave(); banner(null); renderGuest(); return; }
       g.me.color = msg.you?.color || g.me.color;
       g.host = msg.host;
       g.status = 'in'; g.retries = 0;
       banner(null);
-      applyView(msg.view || {});
+      keepAwake();
+      applyView(msg.view || {}, true);
       break;
     case 'view': applyView(msg); break;
     case 'peers': S.peers = Array.isArray(msg.list) ? msg.list : []; refreshLive(); break;
-    case 'focus': applyFocus(msg.by, msg.ws, msg.key || null); break;
-    case 'cursor': showCursor(msg.by, msg.ws, msg.b, msg.x, msg.y); break;
+    case 'focus': if (msg.vid === g.vid || !msg.key) applyFocus(msg.by, msg.ws, msg.key || null); break;
+    case 'cursor': if (msg.vid === g.vid || msg.b == null) showCursor(msg.by, msg.ws, msg.b, msg.x, msg.y); break;
+    case 'act': if (msg.vid === g.vid) S.view?.ctl?.act(msg.b, msg.a, msg.i); break;
+    case 'react': if (CHEERS.includes(msg.e)) floatCheer(msg.e, peerById(msg.by)); break;
+    case 'break': breakScreen(!!msg.on); break;
+    case 'look': {
+      const el = msg.vid === g.vid && S.view?.paper.querySelector(`[data-b="${CSS.escape(String(msg.b))}"]`);
+      if (el) { el.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center' }); flash(el); }
+      break;
+    }
     case 'status':
-      if (S.view && S.view.wsId === msg.ws) {
+      if (S.view && msg.vid === g.vid) {
         S.view.rec.status = msg.status;
         updateStatusUI();
         if (msg.status === 'done') celebrate();
       }
       break;
-    case 'denied': g.status = 'denied'; S.session?.leave(); renderGuest(); break;
-    case 'end': g.status = 'ended'; S.session?.leave(); banner(null); renderGuest(); break;
+    case 'denied': g.status = 'denied'; S.session?.leave(); sessionStorage.removeItem('kite.guest'); banner(null); renderGuest(); break;
+    case 'end': g.status = 'ended'; S.session?.leave(); sessionStorage.removeItem('kite.guest'); letSleep(); banner(null); renderGuest(); break;
     default:
-      if (CONTENT_OPS.has(msg.type)) applyOp(msg, 'remote');
+      if (CONTENT_OPS.has(msg.type) && msg.vid === g.vid) applyOp(msg, 'remote');
   }
 }
 
-function applyView(v) {
+function applyView(v, back = false) {
+  flushTx(); // anything typed a moment ago belongs to the page it was typed on
   const g = S.g;
-  if (g.wsId !== (v.ws || null)) window.scrollTo(0, 0);
+  const sameDoc = v.doc && v.doc === g.doc;
+  if (!sameDoc) window.scrollTo(0, 0);
+  const y = window.scrollY;
   g.wsId = v.ws && byId[v.ws] ? v.ws : null;
+  g.vid = v.vid; g.doc = v.doc || null; g.past = v.past || '';
   g.band = bandById[v.band] ? v.band : 'kid';
   g.client = v.client || null;
   const r = v.record || {};
   g.rec = { fields: r.fields || {}, strokes: r.strokes || {}, status: r.status || 'new' };
   S.focus.clear();
   renderGuest();
+  if (sameDoc) window.scrollTo(0, y);
+  const waiting = g.queue; g.queue = [];
+  if (back && sameDoc) waiting.forEach((op) => applyOp(op, 'local')); // done while the connection was down
+  breakScreen(!!v.onBreak);
 }
 
 function guestBar() {
@@ -1092,10 +1458,13 @@ function waitScreen(title, body = '', action = '') {
 }
 
 function renderGuest() {
+  renderDock();
+  if (S.g?.status !== 'in') breakScreen(false);
   const g = S.g;
   if (!g) return go('#/');
   const hostName = g.host ? `${esc(g.host.avatar)} ${esc(g.host.name)}` : 'your grown-up';
   switch (g.status) {
+    case 'old': return waitScreen('Time for a refresh', 'This device and your grown-up’s device have different versions of Kite. Refresh the page on both, then join again.', '<button type="button" class="btn primary" data-reload>Refresh this page</button>');
     case 'connecting':
       return waitScreen('Connecting…', g.stage === 'link'
         ? 'Found the session. Linking the two devices…<br><span class="slow-hint">Taking a while? Putting both devices on the same Wi-Fi usually helps.</span>'
@@ -1110,14 +1479,16 @@ function renderGuest() {
   if (!g.wsId) return waitScreen(`${hostName} is picking a worksheet…`, 'It will open here in a moment.');
   const w = byId[g.wsId];
   const sheet = sheetFor(w, g.band);
+  setTitle(sheet.title);
   $app.innerHTML = guestBar() + `<main class="desk solo">
-    <article class="paper sheet" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+    <article class="paper sheet ${g.past ? 'is-past' : ''}" data-age="${sheet.band}" style="--cat:${catById[w.cat].color}">
+      ${g.past ? `<p class="past-note">From ${esc(g.past)}. We’re just looking at this one.</p>` : ''}
       ${sheetHead(sheet)}
       <div class="blocks"></div>
       <footer class="sheet-foot"><p class="status-note" data-status>${g.rec.status === 'done' ? '<span aria-hidden="true">★</span> All done!' : ''}</p></footer>
     </article>
   </main>`;
-  mountSheet(sheet, g.rec);
+  mountSheet(sheet, g.rec, { past: !!g.past });
 }
 
 async function leaveSession() {
@@ -1130,8 +1501,10 @@ async function leaveSession() {
 function resetGuest() {
   if (S.role !== 'guest') return;
   S.session?.leave();
+  sessionStorage.removeItem('kite.guest');
+  letSleep(); breakScreen(false);
   S.session = null; S.role = null; S.g = null; S.peers = [];
-  S.focus.clear();
+  S.focus.clear(); renderDock();
   banner(null);
   setView(null);
 }
@@ -1140,6 +1513,7 @@ function resetGuest() {
 function celebrate() {
   const foot = S.view?.paper?.querySelector('.sheet-foot');
   if (!foot) return;
+  foot.scrollIntoView({ block: 'nearest' });
   const r = foot.getBoundingClientRect();
   const cx = r.left + Math.min(120, r.width / 2);
   const cy = r.top + r.height / 2;
@@ -1180,22 +1554,83 @@ function bindGlobal() {
     if (t.matches('[data-edit]')) return childDialog(store.client(S.hostView?.cid));
     if (t.matches('[data-export]')) {
       const c = store.client(S.hostView?.cid);
-      if (c) download(`kite-${slug(c.name)}-${today()}.json`, await store.exportData(c.id));
+      if (!c) return;
+      flushNotes();
+      let notes = false;
+      if ((await store.notes(c.id)).some((n) => n.text.trim())) {
+        const pick = await notesDialog(c);
+        if (pick === null) return;
+        notes = pick;
+      }
+      download(`kite-${slug(c.name)}-${today()}.json`, await store.exportData(c.id, { notes }));
       return;
     }
-    if (t.matches('[data-export-all]')) { download(`kite-backup-${today()}.json`, await store.exportData()); return; }
+    if (t.matches('[data-export-all]')) {
+      flushNotes();
+      download(`kite-backup-${today()}.json`, await store.exportData());
+      store.meta.lastBackup = Date.now();
+      await store.saveMeta();
+      await keepPlace(async () => route());
+      return;
+    }
+    if (t.matches('[data-pin]')) {
+      const c = store.client(S.hostView?.cid);
+      if (!c) return;
+      const id = t.dataset.pin;
+      await store.updateClient(c.id, { pins: isPinned(c, id) ? c.pins.filter((x) => x !== id) : [...(c.pins || []), id] });
+      await keepPlace(() => renderLibrary(c, routeToken, { stay: true }));
+      return;
+    }
+    if (t.matches('[data-mark]')) {
+      const c = store.client(S.hostView?.cid);
+      if (!c) return;
+      const { track } = planFor(c);
+      const marks = { ...(c.plan?.marks || {}) };
+      marks[track.id] = { ...(marks[track.id] || {}), [t.dataset.i]: t.dataset.mark };
+      return savePlan({ track: track.id, marks });
+    }
+    if (t.matches('[data-fresh]')) {
+      const { cid, wsId } = S.view;
+      const ok = await confirmDialog({ title: 'Start a fresh copy?', body: 'This one is kept with its date. You can open it any time from Copies in your notes, or from Progress and notes.', yes: 'Start fresh' });
+      if (!ok || !(await store.startFresh(cid, wsId))) return;
+      await renderSheetHost(store.client(cid), byId[wsId], routeToken);
+      window.scrollTo(0, 0);
+      toast('Fresh copy started. The last one is saved.');
+      return;
+    }
+    if (t.matches('[data-delcopy]')) {
+      const { cid, wsId, ts } = S.view;
+      if (!(await confirmDialog({ title: 'Delete this copy?', danger: true, yes: 'Delete', body: 'This permanently removes this dated copy from this device.' }))) return;
+      await store.deleteCopy(cid, wsId, ts);
+      go(`#/kid/${cid}/${wsId}`);
+      return;
+    }
+    if (t.matches('[data-childview]')) { setChildView(true); window.scrollTo(0, 0); return; }
+    if (t.matches('[data-addnote]')) {
+      const n = { id: uid(), date: today(), text: '', updated: Date.now() };
+      await editNotes((list) => list.unshift(n));
+      $app.querySelector('[data-notes]').insertAdjacentHTML('afterbegin', noteCard(n));
+      $app.querySelector(`[data-note="${n.id}"] textarea`).focus();
+      return;
+    }
+    if (t.matches('[data-delnote]')) {
+      const li = t.closest('[data-note]');
+      if (li.querySelector('textarea').value.trim() && !(await confirmDialog({ title: 'Delete this note?', body: 'This can’t be undone.', yes: 'Delete', danger: true }))) return;
+      await editNotes((list) => { const i = list.findIndex((n) => n.id === li.dataset.note); if (i >= 0) list.splice(i, 1); });
+      li.remove();
+      return;
+    }
+    if (t.matches('[data-reload]')) { sessionStorage.removeItem('kite.guest'); location.reload(); return; }
     if (t.matches('[data-jump]')) {
       document.getElementById(`cat-${t.dataset.jump}`)?.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
       return;
     }
     if (t.matches('[data-print]')) { window.print(); return; }
-    if (t.matches('[data-band]') && S.view?.cid) {
+    if (t.matches('[data-band]') && S.view?.cid && !S.view.past) {
       const rec = S.view.rec;
       rec.band = t.dataset.band;
       store.touch(S.view.cid, S.view.wsId);
-      const y = window.scrollY;
-      await renderSheetHost(store.client(S.view.cid), byId[S.view.wsId], routeToken);
-      window.scrollTo(0, y);
+      await keepPlace(() => renderSheetHost(store.client(S.view.cid), byId[S.view.wsId], routeToken));
       return;
     }
     if (t.matches('[data-check]')) { runCheck(t); return; }
@@ -1215,6 +1650,22 @@ function bindGlobal() {
   $layer.addEventListener('click', (e) => {
     const a = e.target.closest('[data-admit]');
     if (a) { const info = S.knocks.get(a.dataset.admit); if (info) admitGuest(a.dataset.admit, info); return; }
+    const cheersBtn = e.target.closest('[data-cheers]');
+    if (cheersBtn) {
+      document.getElementById('dock').classList.toggle('open');
+      renderDock();
+      document.querySelector('#dock button')?.focus();
+      return;
+    }
+    const cheer = e.target.closest('[data-cheer]');
+    if (cheer) { floatCheer(cheer.dataset.cheer, me()); sendRaw({ type: 'react', e: cheer.dataset.cheer, by: me().id }); return; }
+    if (e.target.closest('[data-look]')) { lookHere(); return; }
+    const br = e.target.closest('[data-break]');
+    if (br) { setBreak(br.dataset.break === 'on'); return; }
+    if (e.target.closest('[data-askbreak]')) { sendRaw({ type: 'askbreak', by: me().id }); toast('We told your grown-up you need a break.'); return; }
+    const no = e.target.closest('[data-askno]');
+    if (no) { S.asks.delete(no.dataset.askno); renderKnocks(); return; }
+    if (e.target.closest('[data-ready]')) { sendRaw({ type: 'ready', by: me().id }); e.target.closest('[data-ready]').textContent = 'Great! Waiting for your grown-up…'; return; }
     const d = e.target.closest('[data-deny]');
     if (d) { S.knocks.delete(d.dataset.deny); S.session?.deny(d.dataset.deny); renderKnocks(); }
   });
@@ -1241,6 +1692,13 @@ function bindGlobal() {
   });
 
   $app.addEventListener('input', (e) => {
+    if (e.target.matches('[data-find-box]')) { S.find = e.target.value; applyFind(); return; }
+    const li = e.target.closest('[data-note]');
+    if (li) {
+      const text = li.querySelector('[data-ntext]').value; const date = li.querySelector('[data-ndate]').value;
+      editNotes((list) => { const i = list.findIndex((x) => x.id === li.dataset.note); if (i >= 0) list[i] = { ...list[i], text, date, updated: Date.now() }; }, 500);
+      return;
+    }
     if (e.target.matches('.code-input')) {
       const el = e.target;
       const v = el.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -1253,7 +1711,7 @@ function bindGlobal() {
     if (el.matches('[data-allages]')) {
       S.showAllAges = el.checked;
       const c = store.client(S.hostView?.cid);
-      if (c) await renderLibrary(c, routeToken);
+      if (c) await keepPlace(() => renderLibrary(c, routeToken, { stay: true }));
       return;
     }
     if (el.matches('[data-plan-track]')) return savePlan({ track: el.value });
@@ -1264,23 +1722,103 @@ function bindGlobal() {
     if (!file) return;
     try {
       const res = await store.importData(JSON.parse(await file.text()));
+      if (S.view === null) renderSettings();
       toast(`Restored ${res.clients} ${res.clients === 1 ? 'child' : 'children'} and ${res.records} ${res.records === 1 ? 'worksheet' : 'worksheets'}`);
     } catch (err) {
       toast(err.message || 'That file couldn’t be read.', 'error');
     }
     e.target.value = '';
   });
+
+  // Chart points: show the value and date on hover, tap or keyboard focus.
+  const tip = (e) => {
+    const pt = e.target.closest?.('.pg-pt');
+    $app.querySelectorAll('.pg-tip').forEach((x) => { x.hidden = true; });
+    if (!pt) return;
+    const plot = pt.closest('.pg-plot');
+    const box = plot.querySelector('.pg-tip');
+    box.innerHTML = `<strong>${esc(pt.dataset.tip)}</strong><br>${esc(pt.dataset.when)}`;
+    box.hidden = false;
+    const r = pt.getBoundingClientRect(); const pr = plot.getBoundingClientRect();
+    box.style.left = `${Math.max(60, Math.min(pr.width - 60, r.left - pr.left + r.width / 2))}px`;
+    box.style.top = `${r.top - pr.top + r.height / 2 - 12}px`;
+  };
+  $app.addEventListener('pointerover', tip);
+  $app.addEventListener('focusin', tip);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { flushNotes(); return; }
+    keepAwake();
+    if (S.g?.status === 'reconnecting') { S.g.retries = 0; if (!S.g.linking) connectGuest(); } // the phone just woke up
+  });
+  window.addEventListener('pagehide', () => { flushTx(); flushNotes(); });
+}
+
+function notesDialog(c) {
+  return new Promise((resolve) => {
+    modal(`<h2>Include your private notes?</h2><p>You have notes about ${esc(c.name)}. Leave them out if this file is for the family.</p>
+      <div class="row-end"><button type="button" class="btn push-left" data-close>Cancel</button><button type="button" class="btn" data-with>Include notes</button><button type="button" class="btn primary" data-without>Leave them out</button></div>`,
+    (box, close) => {
+      box.querySelector('[data-with]').addEventListener('click', () => close(true));
+      box.querySelector('[data-without]').addEventListener('click', () => close(false));
+    }, { onClose: (v) => resolve(typeof v === 'boolean' ? v : null) });
+  });
+}
+
+// ── Offline use and updates ─────────────────────────────────────────
+// The service worker keeps one complete version of Kite on the device and swaps to a
+// new one as a whole, so pages never mix old and new files.
+async function startWorker() {
+  if (!('serviceWorker' in navigator) || (location.hostname === 'localhost' && !params.has('sw'))) return;
+  let swapping = false;
+  const swap = (w) => { swapping = true; flushTx(); store.flush(); w.postMessage('activate'); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (swapping) location.reload(); });
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const offer = (w) => {
+      if (!navigator.serviceWorker.controller) return; // first visit: nothing to replace
+      if (performance.now() < 5000 && !S.role && !openModal) { swap(w); return; }
+      toast('A new version of Kite is ready.', '', { label: 'Refresh', run: () => swap(w) });
+    };
+    if (reg.waiting) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+    });
+    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+  } catch (e) { console.warn('offline copy unavailable', e); }
 }
 
 // ── Start ───────────────────────────────────────────────────────────
 async function boot() {
   await store.init();
+  history.scrollRestoration = 'manual';
+  let warned = 0;
+  store.onSaved = () => savedNote('Saved on this device');
+  store.onError = () => {
+    savedNote('Not saved', true);
+    if (Date.now() - warned < 20000) return;
+    warned = Date.now();
+    toast('Kite couldn’t save to this browser. Free up some space, or download a backup from Settings now.', 'error');
+  };
+  // Another Kite tab changed something: show it, unless that would interrupt typing.
+  store.onExternal = (k) => {
+    if (S.role === 'guest') return;
+    const p = parts();
+    if (S.view?.cid && k === `rec/${S.view.cid}/${S.view.wsId}` && !S.view.past) { S.view.ctl.refreshAll(); updateStatusUI(); }
+    else if (k === 'meta' && p[0] === 'kids' && !openModal) keepPlace(async () => renderKids());
+  };
   bindGlobal();
   if (params.get('join') && !location.hash) history.replaceState(null, '', `${location.search}#/join`);
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem('kite.live') || 'null'); } catch {}
   route();
-  if (params.get('join')) {
+  let was = null;
+  try { was = JSON.parse(sessionStorage.getItem('kite.guest') || 'null'); } catch {}
+  const invited = normalizeCode(params.get('join') || '');
+  if (was?.code && (!invited || invited === was.code)) {
+    joinSession(was.code, was.name, was.avatar); // the child's page was reloaded mid-session
+  } else if (invited) {
     // Opening a join link means this tab is joining, not hosting.
     sessionStorage.removeItem('kite.live');
   } else if (saved?.code && saved.transport === TRANSPORT) {
@@ -1288,6 +1826,7 @@ async function boot() {
     S.admitted = new Set(saved.tokens || []);
     startSession(true);
   }
+  startWorker();
 }
 
 boot();

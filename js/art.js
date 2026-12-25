@@ -85,6 +85,30 @@ const BG = {
     return face(270, 205, 'Happy') + face(730, 205, 'Sad') + face(270, 585, 'Mad') + face(730, 585, 'Scared');
   },
 
+  stoplight: () => {
+    const light = (y, c, name, hint) => `<circle cx="300" cy="${y}" r="104" fill="${c}" stroke="${LINE}" stroke-width="6"/>${label(300, y + 11, name, 36)}${label(600, y + 10, hint, 30, 'start')}`;
+    return `<rect x="150" y="30" width="300" height="808" rx="60" ${outline}/>
+      ${light(168, '#FDECEC', 'Stop', 'Freeze and breathe')}${light(434, '#FFF8DC', 'Think', 'What are my choices?')}${light(700, '#EAF6EC', 'Go', 'Try a good one')}`;
+  },
+
+  jar: () => `
+    <rect x="300" y="40" width="400" height="86" rx="20" ${outline} style="fill:#F3F6FC"/>
+    <path ${outline} d="M330,126 H670 V176 Q790,216 790,330 V800 Q790,910 680,910 H320 Q210,910 210,800 V330 Q210,216 330,176 Z"/>
+    <path d="M262,360 V640" stroke="#DCE6F5" stroke-width="18" stroke-linecap="round"/>
+    ${label(500, 96, 'Closed until Worry Time', 30)}`,
+
+  rings: () => `
+    <circle cx="500" cy="455" r="430" fill="#F3F6FC" stroke="${LINE}" stroke-width="6"/>
+    <circle cx="500" cy="455" r="292" fill="#EAF6EC" stroke="${LINE}" stroke-width="6"/>
+    <circle cx="500" cy="455" r="154" fill="#FDECF4" stroke="${LINE}" stroke-width="6"/>
+    ${label(500, 88, 'Waves', 32)}${label(500, 226, 'High fives', 32)}${label(500, 364, 'Hugs', 32)}
+    <circle cx="500" cy="440" r="24" ${outline}/><path d="M500,464 V530 M462,490 H538 M500,530 L474,574 M500,530 L526,574" fill="none" stroke="${LINE}" stroke-width="7" stroke-linecap="round"/>`,
+
+  houses: () => {
+    const house = (x) => `<path ${outline} d="M${x},310 V650 H${x + 380} V310"/><path ${outline} d="M${x - 34},322 L${x + 190},120 L${x + 414},322 Z"/>`;
+    return `<line x1="20" y1="652" x2="980" y2="652" stroke="${LINE}" stroke-width="6" stroke-linecap="round"/>${house(60)}${house(560)}`;
+  },
+
   bucket: () => `
     <path d="M250,190 Q500,-30 750,190" fill="none" stroke="${LINE}" stroke-width="7" stroke-linecap="round"/>
     <path ${outline} fill="#F8FBFF" d="M230,190 L300,790 Q500,835 700,790 L770,190 Z"/>

@@ -23,11 +23,15 @@
 //   table     { key, label, cols:[{t,type:'text'|'check'|'num'}], rows, ladder }
 //   row       { blocks:[...] }                       side by side on wide screens
 //   moodweek  { key, label }
-//   breathe   { rounds }
+//   breathe   { rounds }                             choice of patterns for older kids
+//   guided    { steps:[{e,t,s,tight}], ready, done }  timed steps; s = seconds
 //   figure    { art }
 //   drawguess { key, deck:[{w,k}], prompts }         game: Pictionary-style
 //   tower     { key, questions:{cat:[...]} }         game: Jenga-style questions
 //   match     { key, pairs:[{a,b,t}], prompt }        game: memory pairs
+//   charades  { key, deck:[{w,e,k}], prompts }        game: act out a secret card
+//   trail     { key, cards:{feel,think,do,share}, rest, landing }   game: board game
+// A table column can set its width with `w`.
 
 export const BANDS = [
   { id: 'little', name: 'Little kids', short: 'Little', ages: '4–6', min: 4, max: 6 },
@@ -115,6 +119,22 @@ export const WORKSHEETS = [
       },
       { type: 'list', key: 'wish', label: { little: 'If I had three wishes…', kid: 'If I had three wishes…', teen: 'Three things I’d change, if I could' }, count: 3, numbered: true },
       { type: 'text', key: 'home', label: { little: 'Who lives at my house?', kid: 'The people (and pets) who live with me', teen: 'Who I live with' }, lines: 2, placeholder: SAY_OR_WRITE },
+    ],
+  },
+  {
+    id: 'family-animals', cat: 'know', emoji: '🦁', title: 'If My Family Were Animals',
+    bands: ['little', 'kid'], minutes: 15, approach: 'Play therapy (family play genogram)',
+    intro: { little: 'If everyone in your family was an animal, what would they be? Draw them!', kid: 'Imagine everyone in your family turned into an animal. Which animal would each person be, and why?' },
+    guide: {
+      why: 'Animals give children a safe distance for showing how they see each person and how the family fits together.',
+      how: 'Stay curious and don’t interpret out loud: “Tell me about the lion.” Notice who is close, far apart, big, small or missing. “Family” is whoever the child says it is.',
+    },
+    blocks: [
+      { type: 'draw', key: 'family', label: 'My animal family', bg: 'dots', aspect: 1.3 },
+      { type: 'table', key: 'who', label: 'Who is who?', rows: 5, bands: ['kid'], cols: [{ t: 'Person', type: 'text' }, { t: 'Animal', type: 'text' }, { t: 'Because…', type: 'text' }] },
+      { type: 'list', key: 'whoL', label: 'Who is who?', count: 4, bands: ['little'], placeholder: 'Grandma is an owl' },
+      { type: 'text', key: 'together', label: 'What do the animals like to do together?', lines: 2, placeholder: SAY_OR_WRITE },
+      { type: 'text', key: 'fight', label: 'What happens when the animals are upset with each other?', lines: 2, placeholder: SAY_OR_WRITE },
     ],
   },
 
@@ -482,6 +502,31 @@ export const WORKSHEETS = [
       { type: 'text', key: 'reward', label: 'How I’ll celebrate', lines: 1, placeholder: SAY_OR_WRITE },
     ],
   },
+  {
+    id: 'worry-time', cat: 'worries', emoji: '🫙', title: { kid: 'The Worry Jar', teen: 'Worry Time' },
+    bands: ['kid', 'teen'], minutes: 15, approach: 'Worry postponement (CBT)',
+    intro: {
+      kid: 'Worries like to show up all day long. Put them in the jar, and only open it at Worry Time!',
+      teen: 'Telling yourself not to worry rarely works. Giving worry a set time does more. Park it now, deal with it then.',
+    },
+    guide: {
+      why: 'Setting worry aside for a short, planned time weakens the habit of worrying all day and separates problems that can be solved from ones that can’t.',
+      how: 'Pick the same 10 to 15 minutes each day, not right before bed. When a worry shows up early, note it and come back to it at Worry Time. Many worries feel smaller by then, which is worth pointing out.',
+    },
+    blocks: [
+      { type: 'draw', key: 'jar', label: 'Draw or write your worries in the jar', bg: 'jar', aspect: 1.05, bands: ['kid'] },
+      {
+        type: 'table', key: 'w', rows: 5, label: { kid: 'Worries in my jar', teen: 'Worries I’m parking' },
+        cols: {
+          kid: [{ t: 'Worry', type: 'text' }, { t: 'I can do something', type: 'check' }, { t: 'What I’ll do, or “let it go”', type: 'text' }],
+          teen: [{ t: 'Worry', type: 'text' }, { t: 'In my control', type: 'check' }, { t: 'Next step, or let it go', type: 'text' }],
+        },
+      },
+      { type: 'fields', cols: 2, items: [{ key: 'when', label: 'My Worry Time is at', placeholder: 'For example, 4:30 after a snack' }, { key: 'where', label: 'Where I’ll do it' }] },
+      { type: 'text', key: 'early', label: { kid: 'When a worry pops up early, I’ll tell it…', teen: 'What I’ll say to a worry that shows up early' }, lines: 1, placeholder: { kid: 'Not now! See you at Worry Time.', teen: 'Noted. I’ll get to you at 5.' } },
+      { type: 'text', key: 'noticed', label: { kid: 'What happened to my worries by Worry Time?', teen: 'What I noticed by the time I came back to them' }, lines: 2 },
+    ],
+  },
 
   // ── Anger and big feelings ─────────────────────────────────────────
   {
@@ -571,6 +616,45 @@ export const WORKSHEETS = [
           F('🌬️', 'Take a slow breath first'), F('⏸️', 'Pause before I reply'), F('🤝', 'Ask what I’d tell a friend'), F('👀', 'Notice the feeling without acting on it'), F('🌙', 'Sleep on it'), F('🚶', 'Step outside for a minute'),
         ],
       },
+    ],
+  },
+  {
+    id: 'stoplight', cat: 'anger', emoji: '🚦', title: 'Stop, Think, Go',
+    bands: ['little', 'kid'], minutes: 10, approach: 'Impulse control (self-instruction training)',
+    intro: { little: 'Red means stop. Yellow means think. Green means go! Let’s practice.', kid: 'When you want to do something fast, picture a traffic light: stop, think of your choices, then go with a good one.' },
+    guide: {
+      why: 'A short, visual script puts a pause between an urge and an action. It suits children who act first and think later.',
+      how: 'Play it with your whole bodies first, like Red Light, Green Light. Then use a real moment from this week. At home, a grown-up can just say “yellow light.”',
+    },
+    blocks: [
+      { type: 'draw', key: 'light', label: { little: 'Color the lights', kid: 'Color the lights and draw what you do at each one' }, bg: 'stoplight', aspect: 1.15 },
+      {
+        type: 'checklist', key: 'red', label: '🔴 Stop: how I stop my body', cols: 2, own: { little: 0, kid: 1 }, items: [
+          F('🧊', 'Freeze like ice'), F('🙌', 'Keep my hands to myself'), F('🌬️', 'Take a big breath'), F('🔟', 'Count to five'),
+        ],
+      },
+      { type: 'text', key: 'moment', label: { little: '🟡 Think: what happened?', kid: '🟡 Think: what happened, and what did I want to do?' }, lines: 2, placeholder: SAY_OR_WRITE },
+      { type: 'list', key: 'choices', label: '🟡 What could I do?', count: { little: 2, kid: 3 }, numbered: true, placeholder: SAY_OR_WRITE },
+      { type: 'text', key: 'go', label: '🟢 Go: the choice I’ll try', lines: 1, placeholder: SAY_OR_WRITE },
+    ],
+  },
+  {
+    id: 'opposite-action', cat: 'anger', emoji: '🔄', title: 'Opposite Action',
+    bands: ['teen'], minutes: 15, approach: 'DBT emotion regulation',
+    intro: 'Every emotion comes with an urge. When acting on the urge would make things worse, doing the opposite, all the way, can turn the feeling down.',
+    guide: {
+      why: 'Opposite action is a DBT emotion regulation skill for times when an emotion doesn’t fit the facts, or when acting on it isn’t effective.',
+      how: 'Check the facts first. If the emotion fits and the urge would help (leaving real danger, for example), act on it or solve the problem instead. Practice with a mild emotion before a strong one, and rate it before and after.',
+    },
+    blocks: [
+      { type: 'callout', tone: 'info', text: 'Some opposites: anxious and want to avoid it → go toward it in small steps. Sad and want to shut the door → get up and be near people. Angry and want to attack → step back, soften your voice. Ashamed but did nothing wrong → tell someone safe.' },
+      { type: 'text', key: 'what', label: 'What happened', lines: 2 },
+      { type: 'fields', cols: 2, items: [{ key: 'emo', label: 'The emotion' }, { key: 'urge', label: 'What it makes me want to do' }] },
+      { type: 'scale', key: 'before', label: 'How strong is it now?', min: 0, max: 10, style: 'thermo', ends: ['Barely there', 'Overwhelming'] },
+      { type: 'choice', key: 'fit', label: 'If I act on the urge, will it help in the long run?', options: [F('👍', 'Yes, it fits'), F('🤷', 'Not sure'), F('👎', 'It’d make it worse')] },
+      { type: 'text', key: 'opp', label: 'The opposite of the urge would be', lines: 2 },
+      { type: 'text', key: 'all', label: 'Doing it all the way (face, voice, posture, words)', lines: 2 },
+      { type: 'scale', key: 'after', label: 'How strong is it after?', min: 0, max: 10, style: 'thermo', ends: ['Barely there', 'Overwhelming'] },
     ],
   },
   {
@@ -740,6 +824,140 @@ export const WORKSHEETS = [
       { type: 'text', key: 'word', label: 'A word that takes me there', lines: 1, placeholder: SAY_OR_WRITE },
     ],
   },
+  {
+    id: 'muscle-squeeze', cat: 'calm', emoji: '✊', title: { little: 'Squeeze and Let Go', kid: 'Squeeze and Let Go', teen: 'Muscle Relaxation' },
+    minutes: 5, approach: 'Progressive muscle relaxation',
+    intro: {
+      little: 'Squeeze your muscles tight, then let them go all floppy!',
+      kid: 'Tight muscles and calm feelings don’t go together. Squeeze each part, then let it go loose like a noodle.',
+      teen: 'Stress sits in your muscles. Tensing a group on purpose and then releasing it teaches your body what letting go feels like.',
+    },
+    guide: {
+      why: 'Tensing and releasing muscle groups lowers physical tension and helps young people notice tightness early.',
+      how: 'Do it along with them. Squeeze at about three-quarters strength, never so hard it hurts, and skip any part that’s sore or injured. Point out the difference between tight and loose. It works well before bed.',
+    },
+    blocks: [
+      { type: 'scale', key: 'before', label: { little: 'How calm is my body before?', kid: 'How relaxed is my body before?', teen: 'How relaxed is my body before?' }, min: 0, max: 10, style: 'dots', ends: ['Very tight', 'Very relaxed'] },
+      {
+        type: 'guided', key: 'g',
+        ready: { little: 'Sit or lie down, then press start.', kid: 'Sit or lie down somewhere comfy, then press start.', teen: 'Sit back or lie down, uncross your legs, then press start.' },
+        done: { little: 'All done! Is your body floppy?', kid: 'All done! How does your body feel now?', teen: 'Done. Notice what’s different from when you started.' },
+        steps: {
+          little: [
+            { e: '⛄', t: 'Make a snowball in your hands. Squeeze, squeeze, squeeze!', s: 8, tight: 1 }, { e: '💧', t: 'Let it melt. Floppy hands.', s: 8 },
+            { e: '🌧️', t: 'Rain! Pull your shoulders up to your ears.', s: 8, tight: 1 }, { e: '☀️', t: 'The sun is out. Let your shoulders drop.', s: 8 },
+            { e: '🍋', t: 'Taste a sour lemon. Scrunch up your face!', s: 8, tight: 1 }, { e: '😌', t: 'All gone. Let your face go soft.', s: 8 },
+            { e: '🏖️', t: 'Push your toes into the sand.', s: 8, tight: 1 }, { e: '🍜', t: 'Now your whole body is a floppy noodle.', s: 10 },
+          ],
+          kid: [
+            { e: '⛄', t: 'Pack a snowball in both hands. Squeeze it tight and hold.', s: 9, tight: 1 }, { e: '💧', t: 'Let it melt. Feel your hands go loose and warm.', s: 10 },
+            { e: '💪', t: 'Show off your arm muscles. Bend your elbows and hold.', s: 9, tight: 1 }, { e: '🪶', t: 'Drop your arms. They’re as light as feathers.', s: 10 },
+            { e: '🌧️', t: 'It’s raining! Pull your shoulders up to your ears.', s: 9, tight: 1 }, { e: '☀️', t: 'The sun comes out. Let your shoulders slide down.', s: 10 },
+            { e: '🍋', t: 'You just bit a lemon. Scrunch up your whole face.', s: 9, tight: 1 }, { e: '😌', t: 'The sour is gone. Smooth out your face and jaw.', s: 10 },
+            { e: '🥁', t: 'Make your tummy as hard as a drum.', s: 9, tight: 1 }, { e: '🎈', t: 'Let your tummy go soft and breathe slowly.', s: 10 },
+            { e: '🏖️', t: 'Push your feet into warm sand and curl your toes.', s: 9, tight: 1 }, { e: '🍜', t: 'Let everything go. You’re a cooked noodle.', s: 14 },
+          ],
+          teen: [
+            { e: '✊', t: 'Hands and forearms: make fists and hold.', s: 8, tight: 1 }, { e: '🖐️', t: 'Release. Notice the warmth and heaviness.', s: 12 },
+            { e: '💪', t: 'Upper arms: bend your elbows and tense.', s: 8, tight: 1 }, { e: '🫳', t: 'Release. Let your arms rest.', s: 12 },
+            { e: '⬆️', t: 'Shoulders: raise them toward your ears.', s: 8, tight: 1 }, { e: '⬇️', t: 'Release. Let them drop further than usual.', s: 12 },
+            { e: '😖', t: 'Face: squeeze your eyes shut and clench your jaw gently.', s: 8, tight: 1 }, { e: '😌', t: 'Release. Unclench your jaw and smooth your forehead.', s: 12 },
+            { e: '🧱', t: 'Stomach: tighten as if you’re bracing.', s: 8, tight: 1 }, { e: '🌬️', t: 'Release with a long breath out.', s: 12 },
+            { e: '🦵', t: 'Legs: straighten them and point your toes up.', s: 8, tight: 1 }, { e: '🌊', t: 'Release. Scan from head to feet and let go of anything still tight.', s: 18 },
+          ],
+        },
+      },
+      { type: 'scale', key: 'after', label: { little: 'How calm is my body after?', kid: 'How relaxed is my body after?', teen: 'How relaxed is my body after?' }, min: 0, max: 10, style: 'dots', ends: ['Very tight', 'Very relaxed'] },
+      { type: 'text', key: 'where', label: { little: 'Which part was the tightest?', kid: 'Where does my body get tight when I’m stressed?', teen: 'Where I hold tension most' }, lines: 1, placeholder: SAY_OR_WRITE },
+    ],
+  },
+  {
+    id: 'bedtime-plan', cat: 'calm', emoji: '🌙', title: { little: 'My Bedtime Steps', kid: 'My Bedtime Plan', teen: 'Sleep Reset' },
+    minutes: 15, approach: 'Healthy sleep habits (behavioral sleep support)',
+    intro: {
+      little: 'Our bodies like to do the same sleepy things every night. Pick your steps!',
+      kid: 'Sleep makes feelings, thinking and playing easier. Build a wind-down plan your body can learn.',
+      teen: 'Sleep affects mood, focus and stress more than almost anything else. Pick a few changes to test for a week.',
+    },
+    guide: {
+      why: {
+        little: 'A short, predictable routine cues sleep and lowers bedtime worries. The American Academy of Sleep Medicine recommends 10 to 13 hours in 24, naps included, at ages 3 to 5, and 9 to 12 hours at ages 6 to 12.',
+        kid: 'A steady wind-down routine cues sleep and leaves less room for bedtime worries. The American Academy of Sleep Medicine recommends 9 to 12 hours at ages 6 to 12.',
+        teen: 'Body clocks shift later in the teen years, so habits matter more. The American Academy of Sleep Medicine recommends 8 to 10 hours at ages 13 to 18, and 9 to 12 hours at age 12.',
+      },
+      how: 'Include a caregiver, since routines need the household’s help. Change one or two things at a time. If snoring, nightmares that keep coming back, or long nights awake continue, suggest a visit to the doctor.',
+    },
+    blocks: [
+      {
+        type: 'checklist', key: { little: 'stepsL', kid: 'steps', teen: 'stepsT' }, label: { little: 'My sleepy steps', kid: 'Steps for my wind-down', teen: 'Changes I’m willing to test' }, cols: 2, own: { little: 0, kid: 2, teen: 2 },
+        items: {
+          little: [F('🛁', 'Bath'), F('👕', 'Pajamas'), F('🪥', 'Brush teeth'), F('📚', 'Story'), F('🤗', 'Hug'), F('🧸', 'Teddy'), F('💡', 'Lights low'), F('🎵', 'Quiet song')],
+          kid: [F('📵', 'Screens off an hour before'), F('🛁', 'Bath or shower'), F('🪥', 'Teeth and pajamas'), F('📚', 'Read or listen to a story'), F('🌬️', 'Slow breathing'), F('💡', 'Lights low'), F('🧸', 'Something cozy'), F('📝', 'Tell a grown-up one worry, then leave it')],
+          teen: [F('⏰', 'Same wake-up time, weekends too'), F('📵', 'Phone charges outside my room'), F('☕', 'No caffeine after lunch'), F('🌤️', 'Daylight in the morning'), F('🛏️', 'Bed is for sleep, not homework'), F('💡', 'Dim lights for the last hour'), F('📓', 'Write tomorrow’s list, then stop'), F('😴', 'Short naps only, before 4 pm')],
+        },
+      },
+      { type: 'fields', cols: 2, items: [{ key: 'start', label: { little: 'We start at', kid: 'I start winding down at', teen: 'Wind-down starts at' } }, { key: 'lights', label: { little: 'Lights out at', kid: 'Lights out at', teen: 'Lights out at' } }] },
+      { type: 'text', key: 'awake', label: { little: 'If I wake up at night, I can…', kid: 'If I can’t sleep, I’ll…', teen: 'If I’m still awake after about 20 minutes, I’ll…' }, lines: 2, placeholder: { little: 'Hug my teddy and take big breaths', kid: 'Breathe slowly, or think of my safe place', teen: 'Get up, do something quiet in dim light, then try again' } },
+      {
+        type: 'table', key: 'log', rows: 7, label: { kid: 'My sleep week', teen: 'Sleep log' }, bands: ['kid', 'teen'],
+        cols: { kid: [{ t: 'Night', type: 'text' }, { t: 'Did my plan', type: 'check' }, { t: 'Morning energy 0–10', type: 'num' }], teen: [{ t: 'Night', type: 'text' }, { t: 'Asleep around', type: 'text' }, { t: 'Up at', type: 'text' }, { t: 'Energy 0–10', type: 'num' }] },
+      },
+      { type: 'draw', key: 'room', label: 'Draw your cozy bed', bg: 'dots', aspect: 1.5, bands: ['little'] },
+    ],
+  },
+  {
+    id: 'sensory-likes', cat: 'calm', emoji: '🎧', title: { little: 'What My Body Likes', kid: 'What My Body Likes', teen: 'My Sensory Profile' },
+    minutes: 10, approach: 'Sensory preferences (neurodiversity-affirming)',
+    intro: {
+      little: 'Some things feel good to our bodies. Some things feel like too much. What about you?',
+      kid: 'Everybody’s body likes different sounds, lights and feelings. There are no wrong answers.',
+      teen: 'Noise, light, touch and crowds affect people differently. Knowing your own settings helps you plan for hard places and ask for what you need.',
+    },
+    guide: {
+      why: 'Naming sensory likes and limits helps explain some meltdowns and shutdowns, and gives the young person words to ask for a change.',
+      how: 'Take every answer as information, not something to fix. Turn “too much” items into small supports at home or school. An occupational therapist can help if these get in the way of daily life.',
+    },
+    blocks: [
+      {
+        type: 'sort', key: { little: 'sL', kid: 's', teen: 'sT' }, label: { little: 'How does it feel?', kid: 'How does each one feel?', teen: 'How does each one land for you?' },
+        options: [F('😊', 'Love it'), F('🙉', 'Too much'), F('🙂', 'It’s okay')],
+        items: {
+          little: ['Loud noises', 'Big tight hugs', 'Messy, sticky hands', 'Swinging', 'Bright lights', 'Soft blankets'],
+          kid: ['Loud, busy rooms', 'Bright lights', 'Tight hugs', 'Tags and scratchy clothes', 'Messy hands', 'Swinging and spinning', 'Strong smells', 'Crunchy food', 'Quiet corners', 'Being bumped in line'],
+          teen: ['Crowded hallways', 'Bright or flickering lights', 'Unexpected touch', 'Certain fabrics', 'Background noise while working', 'Strong smells', 'Heavy blankets or hoodies', 'Movement breaks', 'Silence', 'Music through headphones'],
+        },
+      },
+      {
+        type: 'checklist', key: { little: 'hL', kid: 'h', teen: 'hT' }, label: { little: 'What helps when it’s too much?', kid: 'What helps when it’s too much?', teen: 'What helps when it’s too much' }, cols: 2, own: { little: 0, kid: 1, teen: 1 },
+        items: {
+          little: [F('🎧', 'Headphones'), F('⛺', 'A quiet spot'), F('🤗', 'A squeeze'), F('🧸', 'Something soft'), F('🏃', 'Moving'), F('✋', 'Saying “stop, please”')],
+          kid: [F('🎧', 'Headphones'), F('⛺', 'A quiet spot'), F('🕶️', 'Sunglasses or a cap'), F('🪀', 'A fidget'), F('🤸', 'A movement break'), F('✋', 'Asking for a break')],
+          teen: [F('🎧', 'Headphones or earplugs'), F('🚪', 'A pass to step out'), F('🕶️', 'Sunglasses or a cap'), F('🪀', 'A fidget'), F('🧥', 'Comfortable layers'), F('💬', 'Telling someone what I need')],
+        },
+      },
+      { type: 'text', key: 'ask', label: { little: 'What I can say when it’s too much', kid: 'What I can say when it’s too much', teen: 'How I could ask for it at school or home' }, lines: 2, placeholder: { little: 'Too loud, please!', kid: 'It’s too loud. Can I take a break?', teen: 'I focus better with headphones. Would that be okay?' } },
+    ],
+  },
+  {
+    id: 'my-day', cat: 'calm', emoji: '🗒️', title: { little: 'My Day', kid: 'My Routine Chart' },
+    bands: ['little', 'kid'], minutes: 10, approach: 'Visual schedules (behavioral support)',
+    intro: { little: 'Let’s see what happens in your day. Tap each thing when it’s done!', kid: 'Pick a tricky part of the day and break it into steps. Check them off each day.' },
+    guide: {
+      why: 'A visible routine takes the place of repeated reminders. It lowers arguments and helps children with worry, ADHD or autism know what comes next.',
+      how: 'Choose one part of the day, such as mornings. Keep steps short and in order, and let the child choose some. Praise the effort as it happens. Print it, or start a fresh copy each week.',
+    },
+    blocks: [
+      { type: 'choice', key: 'am', label: '🌅 Morning', multi: true, bands: ['little'], options: [F('🚽', 'Potty'), F('👕', 'Get dressed'), F('🥣', 'Breakfast'), F('🪥', 'Brush teeth'), F('👟', 'Shoes on'), F('🎒', 'Backpack')] },
+      { type: 'choice', key: 'pm', label: '🌙 Night', multi: true, bands: ['little'], options: [F('🍽️', 'Dinner'), F('🧸', 'Tidy toys'), F('🛁', 'Bath'), F('🪥', 'Brush teeth'), F('📚', 'Story'), F('😴', 'Sleep')] },
+      { type: 'choice', key: 'part', label: 'Which part of the day?', bands: ['kid'], options: [F('🌅', 'Morning'), F('🏠', 'After school'), F('📚', 'Homework'), F('🌙', 'Bedtime')] },
+      {
+        type: 'table', key: 'r', rows: 6, label: 'My steps', bands: ['kid'],
+        cols: [{ t: 'Step', type: 'text' }, { t: 'Mon', type: 'check', w: '3.6rem' }, { t: 'Tue', type: 'check', w: '3.6rem' }, { t: 'Wed', type: 'check', w: '3.6rem' }, { t: 'Thu', type: 'check', w: '3.6rem' }, { t: 'Fri', type: 'check', w: '3.6rem' }],
+      },
+      { type: 'text', key: 'then', label: { little: 'When I’m all done, then I can…', kid: 'When my steps are done, I get to…' }, lines: 1, placeholder: SAY_OR_WRITE },
+      { type: 'text', key: 'hard', label: 'The trickiest step, and what could help', lines: 2, bands: ['kid'] },
+    ],
+  },
 
   // ── Friends and relationships ──────────────────────────────────────
   {
@@ -806,6 +1024,80 @@ export const WORKSHEETS = [
       { type: 'text', key: 'next', label: 'What I’d try next time', lines: 2 },
     ],
   },
+  {
+    id: 'i-messages', cat: 'relationships', emoji: '🗣️', title: 'I-Messages',
+    bands: ['kid', 'teen'], minutes: 10, approach: 'Assertive communication',
+    intro: { kid: '“You always…” can start a fight. “I feel…” helps people listen. Let’s build one!', teen: 'Starting with “you” usually puts people on the defensive. Starting with “I” makes it easier to be heard.' },
+    guide: {
+      why: 'I-messages give a simple frame for saying what you feel and need without blaming, which lowers conflict at home and with peers.',
+      how: 'Practice with a small, real irritation. Say it aloud, then swap roles so they hear how each version lands. Watch for a hidden “you” (“I feel like you’re being mean”).',
+    },
+    blocks: [
+      {
+        type: 'sort', key: { kid: 's', teen: 'sT' }, label: 'Easy to hear, or starts a fight?', options: [F('👂', 'Easy to hear'), F('💥', 'Starts a fight')],
+        items: {
+          kid: ['You never share!', 'I feel left out when I don’t get a turn.', 'You’re so annoying.', 'I’d like some quiet, please.', 'You always ruin everything!', 'I felt sad when you said that.'],
+          teen: ['You never listen to me.', 'I feel ignored when you’re on your phone while I talk.', 'You’re overreacting.', 'I need some time before we talk about this.', 'You always take her side.', 'I felt embarrassed when that came up in front of my friends.'],
+        },
+      },
+      { type: 'heading', text: 'Build one about something real' },
+      {
+        type: 'fields', cols: 1, items: [
+          { key: 'feel', label: '💗 I feel…', placeholder: 'one feeling word' },
+          { key: 'when', label: '📍 when…', placeholder: { kid: 'what happened, just the facts', teen: 'what happened, just the facts' } },
+          { key: 'because', label: '💭 because…' },
+          { key: 'need', label: '🙏 I would like…', placeholder: { kid: 'something they could really do', teen: 'something specific and doable' } },
+        ],
+      },
+      { type: 'text', key: 'who', label: 'Who I could say it to, and a good time', lines: 1 },
+      { type: 'choice', key: 'went', label: 'How did it go?', options: [F('👍', 'They listened'), F('🤏', 'Sort of'), F('👎', 'Not this time'), F('⏳', 'Haven’t tried yet')] },
+    ],
+  },
+  {
+    id: 'my-space', cat: 'relationships', emoji: '🫧', title: { little: 'My Space Bubble', kid: 'My Space Bubble', teen: 'My Boundaries' },
+    minutes: 15, approach: { little: 'Personal space and body safety', kid: 'Personal space and body safety', teen: 'Healthy boundaries' },
+    intro: {
+      little: 'You have a space bubble all around you. You get to choose who comes close!',
+      kid: 'Everyone has a space bubble. Some people get hugs, some get high fives, some just get a wave. You decide.',
+      teen: 'Boundaries are the limits that keep you comfortable and safe, in person and online. You’re allowed to have them, change them and say them out loud.',
+    },
+    guide: {
+      why: 'Clear language about personal space, consent and safe adults supports social skills and helps protect children.',
+      how: {
+        little: 'Practice “No, thank you” and “Stop” in a strong voice. Respect the child’s choices with you, too. If a child tells you about unsafe touch, stay calm, believe them, don’t press for details, and follow your reporting duties.',
+        kid: 'Practice saying no and hearing no. Different families have different customs, so ask rather than assume. If a child tells you about unsafe touch, stay calm, believe them, don’t press for details, and follow your reporting duties.',
+        teen: 'Let the teen name their own limits. Include phones, photos and group chats. If they disclose harm or coercion, stay calm, thank them for telling you, and follow your reporting duties.',
+      },
+    },
+    blocks: [
+      { type: 'draw', key: 'bubble', label: { little: 'Who goes in each circle? Draw them!', kid: 'Write or draw who goes in each circle' }, bg: 'rings', aspect: 1.1, bands: ['little', 'kid'] },
+      {
+        type: 'sort', key: { little: 'okL', kid: 'ok' }, label: 'Okay, or not okay?', options: [F('👍', 'Okay'), F('✋', 'Not okay')], bands: ['little', 'kid'],
+        items: {
+          little: ['Asking before a hug', 'Pushing to get close', 'Saying “no, thank you” to a kiss', 'Tickling after someone says stop'],
+          kid: ['Asking before you hug someone', 'Reading someone’s diary', 'Saying no to a hug, even from family', 'Tickling after someone says stop', 'Standing very close to someone in line', 'Changing your mind'],
+        },
+      },
+      {
+        type: 'table', key: 'b', rows: 4, label: 'My limits', bands: ['teen'],
+        cols: [{ t: 'Where or with whom', type: 'text' }, { t: 'What’s okay', type: 'text' }, { t: 'What’s not okay', type: 'text' }],
+      },
+      {
+        type: 'checklist', key: 'types', label: 'Limits I want to be clearer about', cols: 2, own: 1, bands: ['teen'], items: [
+          F('🫂', 'Touch and personal space'), F('📱', 'My phone and passwords'), F('📸', 'Photos of me'), F('⏰', 'My time and when I reply'), F('🎒', 'Lending things or money'), F('💬', 'Topics I don’t want to discuss'),
+        ],
+      },
+      { type: 'text', key: 'say', label: { little: 'My strong voice says…', kid: 'What I can say when someone gets too close', teen: 'Words I can use' }, lines: { little: 1, kid: 2, teen: 2 }, placeholder: { little: 'Stop! I don’t like that.', kid: 'Please stop. I need some space.', teen: 'I’m not okay with that. / No. / I’ll let you know when I’m ready.' } },
+      { type: 'list', key: 'tell', label: { little: 'Grown-ups I can tell', kid: 'Grown-ups I can tell if something doesn’t feel right', teen: 'People I’d go to if someone keeps crossing a line' }, count: { little: 2, kid: 3, teen: 3 }, placeholder: SAY_OR_WRITE },
+      {
+        type: 'callout', tone: 'safety', text: {
+          little: 'My body belongs to me. If a touch feels bad, or someone says to keep it a secret, I tell a grown-up I trust. It’s never my fault.',
+          kid: 'My body belongs to me. If a touch feels wrong or someone asks me to keep it secret, I tell a grown-up I trust, and I keep telling until someone helps. It’s never my fault.',
+          teen: 'Pressure isn’t consent. If someone crosses a line, it’s not your fault, and you deserve help from someone you trust.',
+        },
+      },
+    ],
+  },
 
   // ── Changes and loss ───────────────────────────────────────────────
   {
@@ -827,6 +1119,45 @@ export const WORKSHEETS = [
       { type: 'list', key: 'questions', label: { little: 'Something I want to ask', kid: 'Questions or worries I have', teen: 'Questions or worries I have' }, count: { little: 1, kid: 3, teen: 3 }, placeholder: SAY_OR_WRITE },
       { type: 'list', key: 'help', label: { little: 'Who helps me?', kid: 'People who can help me', teen: 'Who I can lean on' }, count: 3, placeholder: SAY_OR_WRITE },
       { type: 'draw', key: 'pic', label: { little: 'Draw your new place or what’s next', kid: 'Draw what’s next', teen: 'Sketch what’s next (optional)' }, bg: 'dots', aspect: 1.5 },
+    ],
+  },
+  {
+    id: 'two-homes', cat: 'changes', emoji: '🏠', title: { little: 'My Two Homes', kid: 'My Two Homes', teen: 'Living Between Two Homes' },
+    minutes: 15, approach: 'Coping with separation or divorce',
+    intro: {
+      little: 'Some kids have two homes. Let’s draw yours!',
+      kid: 'Having two homes can feel good, hard and mixed up, all at once. Let’s look at both.',
+      teen: 'Moving between homes comes with logistics and feelings. Sort out what works, what doesn’t and what you’d ask for.',
+    },
+    guide: {
+      why: 'Children adjust better when both homes feel predictable, when they’re kept out of adult conflict, and when they hear clearly that the separation isn’t their fault.',
+      how: 'Keep it neutral about both homes, and don’t ask the child to compare parents. Listen for self-blame, for carrying messages or for taking sides. Share ideas with caregivers only with the child’s okay, unless there’s a safety concern.',
+    },
+    blocks: [
+      { type: 'draw', key: 'homes', label: { little: 'Draw who and what is in each home', kid: 'Draw who and what is in each home' }, bg: 'houses', aspect: 1.45, bands: ['little', 'kid'] },
+      {
+        type: 'row', blocks: [
+          { type: 'list', key: 'one', label: { little: 'I like this at one home', kid: 'Things I like at one home', teen: 'What works at one home' }, count: { little: 2, kid: 3, teen: 3 }, placeholder: SAY_OR_WRITE },
+          { type: 'list', key: 'two', label: { little: 'I like this at the other', kid: 'Things I like at the other', teen: 'What works at the other' }, count: { little: 2, kid: 3, teen: 3 }, placeholder: SAY_OR_WRITE },
+        ],
+      },
+      { type: 'list', key: 'same', label: { little: 'What’s the same in both?', kid: 'What stays the same in both homes', teen: 'What stays the same wherever I am' }, count: 2, placeholder: SAY_OR_WRITE },
+      {
+        type: 'checklist', key: { little: 'packL', kid: 'pack', teen: 'packT' }, label: { little: 'What comes with me', kid: 'What helps on switching days', teen: 'What would make switching easier' }, cols: 2, own: { little: 0, kid: 1, teen: 2 },
+        items: {
+          little: [F('🧸', 'My teddy'), F('🖼️', 'A photo'), F('🛌', 'My blanket'), F('📚', 'A book')],
+          kid: [F('📅', 'A calendar I can see'), F('🧸', 'Something special in my bag'), F('🪥', 'My own things in both places'), F('📞', 'Calling the other parent'), F('🎧', 'Quiet time when I arrive'), F('🖼️', 'A photo')],
+          teen: [F('📅', 'Knowing the schedule early'), F('🎒', 'Doubles of chargers and basics'), F('🤐', 'Not carrying messages'), F('⏳', 'Time to settle in'), F('🗣️', 'A say in changes'), F('👥', 'Seeing friends from both places')],
+        },
+      },
+      { type: 'text', key: 'hard', label: { little: 'A hard part', kid: 'Something that’s hard about it', teen: 'What’s hardest, and one thing I’d ask for' }, lines: 2, placeholder: SAY_OR_WRITE },
+      {
+        type: 'callout', tone: 'info', text: {
+          little: 'It’s not my fault. My family loves me in both homes.',
+          kid: 'This was a grown-up decision. It’s not my fault, I can’t fix it, and I’m allowed to love everyone in my family.',
+          teen: 'You didn’t cause this and it isn’t your job to manage it. You don’t have to pick a side.',
+        },
+      },
     ],
   },
   {
@@ -961,6 +1292,68 @@ export const WORKSHEETS = [
       { type: 'text', key: 'way', label: 'What gets in the way?', lines: 2 },
     ],
   },
+  {
+    id: 'magic-wand', cat: 'strengths', emoji: '🪄', title: { little: 'My Magic Wand', kid: 'The Magic Wand', teen: 'If Things Were Better' },
+    minutes: 15, approach: 'Solution-focused brief therapy (miracle and scaling questions)',
+    intro: {
+      little: 'Pretend you have a magic wand. You wave it, and tomorrow is a great day! What happens?',
+      kid: 'Imagine a magic wand fixed the problem while you were asleep. How would you know in the morning?',
+      teen: 'Suppose the problem was sorted overnight, but nobody told you. What would tip you off tomorrow?',
+    },
+    guide: {
+      why: 'The miracle question turns attention from what’s wrong to what the young person wants, in small, visible details. Scaling then finds what’s already working.',
+      how: 'Go slowly and ask “What else?” If the wish is impossible, such as a parent coming back, honor it and ask what would feel different. Always ask why the number isn’t lower: that’s where the strengths are.',
+    },
+    blocks: [
+      { type: 'draw', key: 'pic', label: { little: 'Draw your great day', kid: 'Draw the day after the magic', teen: 'Sketch it (optional)' }, bg: 'dots', aspect: 1.5 },
+      { type: 'text', key: 'first', label: { little: 'What’s the first thing you see?', kid: 'The first thing I’d notice', teen: 'The first thing I’d notice' }, lines: 2, placeholder: SAY_OR_WRITE },
+      { type: 'text', key: 'doing', label: { little: 'What are you doing?', kid: 'What I’d be doing differently', teen: 'What I’d be doing differently' }, lines: 2, placeholder: SAY_OR_WRITE },
+      { type: 'text', key: 'who', label: 'Who would notice, and what would they see?', lines: 2, bands: ['kid', 'teen'] },
+      { type: 'scale', key: 'now', label: { little: 'How close are we today?', kid: 'If 10 is the magic day, where are things now?', teen: 'If 10 is that day, where are things now?' }, min: 0, max: 10, style: 'dots', ends: { little: ['Far away', 'Almost there'], kid: ['Far from it', 'The magic day'], teen: ['Far from it', 'That day'] } },
+      { type: 'text', key: 'why', label: 'Why that number and not a lower one?', lines: 2, bands: ['kid', 'teen'] },
+      { type: 'text', key: 'step', label: { little: 'One little thing to try', kid: 'What would one number higher look like?', teen: 'What would one number higher look like?' }, lines: 2, placeholder: SAY_OR_WRITE },
+    ],
+  },
+  {
+    id: 'kind-to-myself', cat: 'strengths', emoji: '🫶', title: { kid: 'Be a Friend to Me', teen: 'Self-Compassion Break' },
+    bands: ['kid', 'teen'], minutes: 10, approach: 'Self-compassion',
+    intro: { kid: 'We’re often kinder to our friends than to ourselves. Let’s practice being your own good friend.', teen: 'Being hard on yourself feels motivating, but it mostly makes it harder to try again. Try the tone you’d use with a friend.' },
+    guide: {
+      why: 'Self-compassion means noticing that something is hard, remembering that everyone struggles, and responding with kindness. In studies of teens, it goes along with less anxiety and low mood.',
+      how: 'Start with the friend version; it’s far easier. Then read their own words back to them. If kindness feels fake, aim for fair instead.',
+    },
+    blocks: [
+      { type: 'text', key: 'hard', label: { kid: 'Something that felt hard, or a mistake I made', teen: 'Something I’m being hard on myself about' }, lines: 2 },
+      { type: 'text', key: 'mean', label: { kid: 'What I said to myself', teen: 'What my inner critic says' }, lines: 2 },
+      { type: 'heading', text: { kid: 'What if it happened to a friend?', teen: 'If this were a friend' } },
+      { type: 'text', key: 'friend', label: { kid: 'What I’d say to my friend', teen: 'What I’d say to them, and how I’d say it' }, lines: 2 },
+      { type: 'heading', text: 'Now for me' },
+      {
+        type: 'fields', cols: 1, items: [
+          { key: 'one', label: { kid: '1. This is hard because…', teen: '1. Notice it: this is hard because…' } },
+          { key: 'two', label: { kid: '2. Other kids feel this way too, like when…', teen: '2. Not just me: other people struggle with this when…' } },
+          { key: 'three', label: { kid: '3. A kind thing I can tell myself', teen: '3. Something kind, or at least fair, to tell myself' } },
+        ],
+      },
+      { type: 'choice', key: 'comfort', label: { kid: 'A kind thing I can do for me', teen: 'Something kind I can do' }, multi: true, options: [F('🤗', 'Give myself a hug'), F('🖐️', 'Hand on my heart'), F('🎵', 'Favorite song'), F('🛋️', 'Take a rest'), F('🗣️', 'Tell someone'), F('🔁', 'Try again later')] },
+    ],
+  },
+  {
+    id: 'my-goal', cat: 'strengths', emoji: '⛰️', title: { kid: 'My Goal Mountain', teen: 'One Goal, Small Steps' },
+    bands: ['kid', 'teen'], minutes: 15, approach: 'Goal setting and if-then planning',
+    intro: { kid: 'Big goals are like mountains. You climb them one small step at a time.', teen: 'Pick one thing that matters to you, make the first step almost too small, and plan for what gets in the way.' },
+    guide: {
+      why: 'Small, specific steps with a time and place, plus a plan for obstacles, make follow-through more likely than a big intention on its own.',
+      how: 'The goal has to be theirs. Ask “How confident are you, 0 to 10?” and shrink the first step until it’s at least a 7.',
+    },
+    blocks: [
+      { type: 'text', key: 'goal', label: { kid: '⛰️ My goal', teen: 'My goal' }, lines: 1 },
+      { type: 'text', key: 'why', label: { kid: 'Why I want it', teen: 'Why it matters to me' }, lines: 2 },
+      { type: 'table', key: 'st', ladder: true, rows: 5, label: { kid: 'My steps (start at the bottom)', teen: 'Steps (start at the bottom)' }, cols: [{ t: 'Small step', type: 'text' }, { t: 'When', type: 'text' }, { t: 'Did it', type: 'check' }] },
+      { type: 'fields', cols: 1, items: [{ key: 'if', label: 'If this gets in the way…' }, { key: 'then', label: '…then I’ll' }, { key: 'help', label: 'Who can help or cheer me on' }] },
+      { type: 'scale', key: 'sure', label: 'How sure am I that I can do step 1?', min: 0, max: 10, style: 'dots', ends: ['Not sure', 'Totally sure'] },
+    ],
+  },
 
   // ── Play ───────────────────────────────────────────────────────────
   {
@@ -1077,6 +1470,89 @@ export const WORKSHEETS = [
           ],
         },
         prompt: { little: 'You found {t}! Show a {t} face.', kid: 'Match! Tell about a time you felt {t}.', teen: 'Match. When did you last feel {t}?' },
+      },
+    ],
+  },
+  {
+    id: 'kite-trail', cat: 'play', emoji: '🪁', title: 'Kite Trail',
+    minutes: 15, approach: 'Therapeutic board game (feelings, thoughts, coping and connection)',
+    intro: {
+      little: 'Roll and fly your kite up to the sun! Do what each space says.',
+      kid: 'Roll, fly your kite along the string and do what the space says. Everyone wins when all the kites land!',
+      teen: 'A quick board game with better questions than most. Answer or pass; everyone can pass.',
+    },
+    guide: {
+      why: 'Board games are a mainstay of child therapy: turns, waiting and luck are practice in themselves, and the game carries the questions so you don’t have to.',
+      how: 'Play as an equal and answer honestly at a level that fits. Anyone can pass. It’s cooperative, so nobody loses. On one device, take turns rolling; in a live session, each person has their own kite.',
+    },
+    blocks: [
+      {
+        type: 'trail', key: 'kt',
+        rest: { little: 'Float on a cloud. Take three big breaths together.', kid: 'Float on a rest cloud. Everyone takes three slow breaths together.', teen: 'Pause here. Take one slow breath, and notice your shoulders.' },
+        landing: { little: 'Yay! What was your favorite space?', kid: 'Tell everyone the best thing you heard in this game.', teen: 'Name one thing you learned about someone here.' },
+        cards: {
+          little: {
+            feel: ['Show me your happy face!', 'What makes you giggle?', 'When do you feel scared?', 'Show me a mad face. Now a calm face.', 'What makes you feel safe?', 'When did you feel proud?', 'What do you do when you’re sad?', 'Who gives the best hugs?'],
+            think: ['What’s something you’re good at?', 'What would you do if a friend was crying?', 'If you spill something, what can you do?', 'What’s a kind thing to say?', 'What can you say if someone takes your toy?', 'What are you looking forward to?', 'If you were the grown-up, what would you make for dinner?', 'What’s a brave thing you did?'],
+            do: ['Blow out pretend birthday candles, slowly!', 'Stretch up as tall as a tree.', 'Shake out all your wiggles, then freeze!', 'Walk like a turtle.', 'Give yourself a big hug.', 'Hum your favorite song.', 'Find something blue.', 'Do a happy dance!'],
+            share: ['What’s your favorite game?', 'Who do you like to play with?', 'What’s your favorite snack?', 'If you had a pet dragon, what would you name it?', 'What’s your favorite place?', 'What do you like about your family?', 'What’s your favorite animal? Make its sound!', 'What was fun today?'],
+          },
+          kid: {
+            feel: ['When was the last time you felt really proud?', 'What’s something that made you nervous, but you did it anyway?', 'Where in your body do you feel anger first?', 'What’s a feeling that’s hard to talk about?', 'When do you feel most calm?', 'What’s something that hurt your feelings, and what helped?', 'Can you feel two feelings at once? Tell about a time you did.', 'What does it look like when you’re worried?', 'What makes you laugh every time?'],
+            think: ['What could you tell yourself when something is hard?', 'Your friend doesn’t say hi. What are three reasons that aren’t about you?', 'What’s a mistake that taught you something?', 'What’s something in your control today?', 'What would you tell a friend who thinks they’re not good at anything?', 'What’s a small problem that felt huge at the time?', 'What’s one thing you’d like to get better at?', 'If your worry could talk, what would it say? What would you answer?', 'What’s a rule you’d change, and why?'],
+            do: ['Breathe in for four, and out for six. Do it twice.', 'Squeeze your fists tight for five seconds, then let go.', 'Name five things you can see.', 'Do ten jumping jacks, or ten seated arm circles.', 'Say something kind about yourself out loud.', 'Give someone here a compliment.', 'Make up a silly handshake with another player.', 'Show how you’d ask for a break in a calm voice.', 'Strike a superhero pose for ten seconds.'],
+            share: ['Who’s someone you can always go to for help?', 'What makes a good friend?', 'What’s something your family does that you love?', 'What’s something people might not know about you?', 'If you could spend a day with anyone, who would it be?', 'What’s the kindest thing someone did for you?', 'What do you wish grown-ups understood about kids?', 'What’s a perfect Saturday?', 'What’s your favorite thing to do when nobody’s watching?'],
+          },
+          teen: {
+            feel: ['What’s been taking up the most space in your head lately?', 'What does stress look like on you?', 'When did you last feel completely at ease?', 'What feeling do you hide most often?', 'What’s something small that reliably improves your mood?', 'What’s something you’re quietly proud of?', 'What do people misread about how you’re feeling?', 'What helps when you’re overwhelmed? What makes it worse?'],
+            think: ['What’s advice you’d give yourself two years ago?', 'What’s a thought you’ve stopped believing?', 'What would you try if you knew nobody would judge you?', 'What’s in your control this week, and what isn’t?', 'What’s a time you changed your mind about someone?', 'What does your inner critic usually say? Is it fair?', 'What’s something you do differently from your friends, and like?', 'What does a good day look like, realistically?'],
+            do: ['Drop your shoulders and unclench your jaw. Hold for three breaths.', 'Name three things you can hear right now.', 'Say one true, kind thing about yourself.', 'Text yourself a reminder you’ll need later, or say it out loud.', 'Stretch your neck and wrists for twenty seconds.', 'Practice saying no to something, without explaining why.', 'Describe today in exactly three words.', 'Recommend a song, show or game to someone here.'],
+            share: ['Who gets the real version of you?', 'What do you need from a friend when things are bad?', 'What’s a tradition you’d keep if you had your own place?', 'What’s something an adult did that earned your respect?', 'What makes you trust someone?', 'What do you wish people would ask you about?', 'What’s a small thing someone did that stuck with you?', 'Where do you feel you belong?'],
+          },
+        },
+      },
+    ],
+  },
+  {
+    id: 'charades', cat: 'play', emoji: '🎭', title: 'Feelings Charades',
+    minutes: 10, approach: 'Therapeutic game (emotion expression and recognition)',
+    intro: {
+      little: 'Pick a secret card. Act it out with no words! Can the other person guess?',
+      kid: 'Act out your secret card with your face and body. No talking! The other person guesses.',
+      teen: 'Act out the card without words. The question afterwards is the real point.',
+    },
+    guide: {
+      why: 'Showing and reading feelings through faces and bodies builds emotion recognition, and moving around helps children who find sitting and talking hard.',
+      how: 'Works in the same room or on a video call. Model big expressions first. On one device, tap Peek while the guesser looks away. Exaggerate, then ask what clues gave it away.',
+    },
+    blocks: [
+      {
+        type: 'charades', key: 'ch',
+        deck: {
+          little: [
+            { w: 'Happy', e: '😀', k: 'feeling' }, { w: 'Sad', e: '😢', k: 'feeling' }, { w: 'Mad', e: '😠', k: 'feeling' }, { w: 'Scared', e: '😨', k: 'feeling' },
+            { w: 'Surprised', e: '😮', k: 'feeling' }, { w: 'Sleepy', e: '😴', k: 'feeling' }, { w: 'Shy', e: '🙈', k: 'feeling' }, { w: 'Silly', e: '🤪', k: 'feeling' },
+            { w: 'Hugging a teddy', e: '🧸', k: 'coping' }, { w: 'Big balloon breath', e: '🎈', k: 'coping' }, { w: 'Being a turtle', e: '🐢', k: 'coping' },
+            { w: 'Dropping your ice cream', e: '🍦', k: 'situation' }, { w: 'Opening a present', e: '🎁', k: 'situation' }, { w: 'Hearing thunder', e: '⛈️', k: 'situation' },
+          ],
+          kid: [
+            { w: 'Frustrated', e: '😤', k: 'feeling' }, { w: 'Proud', e: '🥳', k: 'feeling' }, { w: 'Nervous', e: '😬', k: 'feeling' }, { w: 'Embarrassed', e: '😳', k: 'feeling' }, { w: 'Jealous', e: '😒', k: 'feeling' },
+            { w: 'Lonely', e: '🥺', k: 'feeling' }, { w: 'Excited', e: '🤩', k: 'feeling' }, { w: 'Confused', e: '😕', k: 'feeling' }, { w: 'Disappointed', e: '😞', k: 'feeling' },
+            { w: 'Taking a slow breath', e: '🌬️', k: 'coping' }, { w: 'Counting to ten', e: '🔟', k: 'coping' }, { w: 'Asking for help', e: '🙋', k: 'coping' }, { w: 'Dancing it out', e: '💃', k: 'coping' },
+            { w: 'Walking into a new classroom', e: '🏫', k: 'situation' }, { w: 'Losing a game', e: '🎲', k: 'situation' }, { w: 'Waiting for your turn', e: '⏳', k: 'situation' }, { w: 'Finding out a secret', e: '🤫', k: 'situation' },
+          ],
+          teen: [
+            { w: 'Overwhelmed', e: '😵‍💫', k: 'feeling' }, { w: 'Awkward', e: '😬', k: 'feeling' }, { w: 'Relieved', e: '😮‍💨', k: 'feeling' }, { w: 'Left out', e: '🚪', k: 'feeling' }, { w: 'Bored', e: '😑', k: 'feeling' },
+            { w: 'Annoyed but hiding it', e: '🙃', k: 'feeling' }, { w: 'Proud but playing it cool', e: '😎', k: 'feeling' }, { w: 'Hopeful', e: '🌱', k: 'feeling' },
+            { w: 'Putting your phone away', e: '📵', k: 'coping' }, { w: 'Going for a walk', e: '🚶', k: 'coping' }, { w: 'Setting a boundary', e: '✋', k: 'coping' }, { w: 'Talking to someone you trust', e: '🗣️', k: 'coping' },
+            { w: 'Being left on read', e: '💬', k: 'situation' }, { w: 'Giving a presentation', e: '🎤', k: 'situation' }, { w: 'Running into someone you’re avoiding', e: '👀', k: 'situation' }, { w: 'Getting good news', e: '📩', k: 'situation' },
+          ],
+        },
+        prompts: {
+          little: { feeling: 'When do you feel {w}?', coping: 'Let’s all try it: {w}!', situation: 'How would you feel?' },
+          kid: { feeling: 'What clues showed it was {w}? When have you felt that way?', coping: 'When could you use this one?', situation: 'How would you feel? What could help?' },
+          teen: { feeling: 'How can people tell when you feel {w}? Do they get it right?', coping: 'Does this one work for you? When?', situation: 'What would be going through your head? What would you do?' },
+        },
       },
     ],
   },

@@ -10,10 +10,12 @@ export const CRAYONS = [
   { c: '#F7C531', n: 'Yellow' }, { c: '#3FA45B', n: 'Green' }, { c: '#2E9BDB', n: 'Blue' },
   { c: '#7C5CE0', n: 'Purple' }, { c: '#E0559A', n: 'Pink' }, { c: '#8A5A3B', n: 'Brown' },
 ];
+// People come in many colors, so drawing yourself and your family needs these.
+const SKIN = ['#FBE3D0', '#F3CBA5', '#DDA676', '#B97F50', '#8D5A34', '#5F3A20', '#3B2415', '#111111', '#8E96A8'];
 const SIZES = [5, 12, 26];
 const STAMP_SIZES = [56, 90, 140];
-const STAMPS = ['⭐', '❤️', '😀', '😢', '😠', '😟', '🌈', '☀️', '🌧️', '⚡', '🐶', '🌸'];
-const MOODS = [{ e: '😀', t: 'Great' }, { e: '🙂', t: 'Good' }, { e: '😐', t: 'Okay' }, { e: '🙁', t: 'Not great' }, { e: '😢', t: 'Hard' }];
+const STAMPS = ['⭐', '❤️', '😀', '😢', '😠', '😟', '😴', '🌈', '☀️', '🌧️', '⚡', '🐶', '🐱', '🦖', '🌸', '🏠', '👍', '🎵'];
+export const MOODS = [{ e: '😀', t: 'Great' }, { e: '🙂', t: 'Good' }, { e: '😐', t: 'Okay' }, { e: '🙁', t: 'Not great' }, { e: '😢', t: 'Hard' }];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const THERMO = ['#7FC4EE', '#6BBBE0', '#69C08A', '#8CCB5E', '#C9CF45', '#F7C531', '#F6A93B', '#F28C28', '#EE6A3A', '#E5484D', '#D12F3E'];
 const TOWER_CATS = {
@@ -21,6 +23,18 @@ const TOWER_CATS = {
   people: { name: 'People', c: '#2E9BDB' }, fun: { name: 'Fun', c: '#3FA45B' }, wild: { name: 'Wild card', c: '#7C5CE0' },
 };
 const TOWER_MIX = ['feelings', 'me', 'people', 'fun', 'feelings', 'me', 'people', 'fun', 'wild'];
+const TRAIL_KINDS = {
+  feel: { name: 'Feelings', e: '💗', c: '#F6A5C8' }, think: { name: 'Thoughts', e: '💭', c: '#9AD0F2' },
+  do: { name: 'Try it', e: '🤸', c: '#A5DDB0' }, share: { name: 'About us', e: '💬', c: '#FBC98A' },
+  rest: { name: 'Rest cloud', e: '☁️', c: '#FFFFFF' }, lift: { name: 'Breeze', e: '🌬️', c: '#D9CCFB' },
+};
+// 28 spaces: start, 26 along the way, landing.
+const TRAIL = ['start', 'share', 'feel', 'do', 'think', 'lift', 'share', 'feel', 'rest', 'do', 'think', 'share', 'feel', 'lift',
+  'do', 'think', 'share', 'rest', 'feel', 'do', 'think', 'lift', 'share', 'feel', 'do', 'think', 'share', 'end'];
+const BREATHS = [
+  { name: 'Long out-breath', steps: [['in', 4], ['out', 6]] },
+  { name: 'Square', steps: [['in', 4], ['hold', 4], ['out', 4], ['rest', 4]] },
+];
 const DG_KIND = { feeling: 'Feeling', coping: 'Coping skill', situation: 'Situation', thing: 'Picture' };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,11 +42,17 @@ const sel = (k) => CSS.escape(k);
 const canSpeak = 'speechSynthesis' in window;
 let B = 'kid'; // age group of the worksheet being rendered
 
+let speaking = '';
+export function stopSpeaking() { if (canSpeak && speaking) { speaking = ''; speechSynthesis.cancel(); } }
+// Tapping the same speaker again stops it.
 export function speak(text) {
   if (!canSpeak) return;
+  if (speaking === text && speechSynthesis.speaking) { stopSpeaking(); return; }
   speechSynthesis.cancel();
+  speaking = text;
   const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu, ''));
   u.rate = 0.92;
+  u.onend = () => { if (speaking === text) speaking = ''; };
   speechSynthesis.speak(u);
 }
 
@@ -58,6 +78,7 @@ const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
 const ICON = {
   speak: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   undo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 7H4V2M4.5 7A8 8 0 1 1 4 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 7h5V2M19.5 7A8 8 0 1 0 20 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   eraser: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 16l9-9 6 6-6 6H6z" fill="#F7A9C4" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l3-3 6 6-3 3" fill="#fff" stroke="#1F2B4D" stroke-width="2" stroke-linejoin="round"/><path d="M12 20h9" stroke="#1F2B4D" stroke-width="2" stroke-linecap="round"/></svg>',
 };
@@ -93,11 +114,13 @@ function drawArea(key, aspect, bg, label) {
       <div class="tool-group" role="group" aria-label="Tools">
         <button type="button" class="tool" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser">${ICON.eraser}</button>
         <button type="button" class="tool" data-tool="stamp" aria-pressed="false" aria-label="Stickers" title="Stickers"><span class="emoji-ico">⭐</span></button>
+        <button type="button" class="tool" data-more aria-expanded="false" aria-label="Skin and hair colors" title="Skin and hair colors"><span class="skin-ico"></span></button>
         <button type="button" class="tool" data-act="undo" aria-label="Undo my last mark" title="Undo my last mark">${ICON.undo}</button>
+        <button type="button" class="tool" data-act="redo" aria-label="Redo" title="Redo" disabled>${ICON.redo}</button>
         <button type="button" class="tool" data-act="clear" aria-label="Clear drawing" title="Clear drawing">${ICON.trash}</button>
       </div>
-      <div class="clear-confirm" hidden>Clear the whole drawing? <button type="button" class="btn small danger" data-act="clear-yes">Clear</button> <button type="button" class="btn small" data-act="clear-no">Keep it</button></div>
     </div>
+    <div class="skin-tray" hidden role="group" aria-label="Skin and hair colors">${SKIN.map((c, i) => `<button type="button" class="swatch" style="--c:${c}" data-color="${c}" aria-pressed="false" aria-label="${i < 7 ? `Skin or hair color ${i + 1}` : i === 7 ? 'Black' : 'Gray'}"></button>`).join('')}</div>
     <div class="stamp-tray" hidden role="group" aria-label="Pick a sticker">${STAMPS.map((s, i) => `<button type="button" class="stamp" data-stamp="${s}" aria-pressed="${i === 0}">${s}</button>`).join('')}</div>
   </div>`;
 }
@@ -182,7 +205,7 @@ const T = {
   table: (b, id) => {
     const rows = Array.from({ length: b.rows }, (_, r) => r);
     const order = b.ladder ? rows.slice().reverse() : rows;
-    const tmpl = (b.ladder ? '3.2rem ' : '') + b.cols.map((c) => (c.type === 'text' ? 'minmax(8rem, 1fr)' : '6.5rem')).join(' ');
+    const tmpl = (b.ladder ? '3.2rem ' : '') + b.cols.map((c) => (c.w || (c.type === 'text' ? 'minmax(8rem, 1fr)' : '6.5rem'))).join(' ');
     return `<div class="blk table ${b.ladder ? 'ladder' : ''}" data-b="${id}">
       ${qLabel(b.label)}
       <div class="tbl-scroll"><div class="tbl" style="grid-template-columns:${tmpl}" role="table">
@@ -213,7 +236,19 @@ const T = {
     <div class="breathe-side">
       <p class="breathe-say" aria-live="polite">Press start, then breathe along with the balloon.</p>
       <p class="breathe-count"></p>
+      ${B === 'little' ? '' : `<div class="breathe-kinds" role="group" aria-label="Breathing pattern">${BREATHS.map((p, i) => `<button type="button" class="vbtn" data-pattern="${i}" aria-pressed="${i === 0}">${p.name}</button>`).join('')}</div>`}
       <button type="button" class="btn primary" data-breathe>Start</button>
+    </div></div>`,
+
+  guided: (b, id) => `<div class="blk guided" data-b="${id}" data-guided>
+    <div class="gd-face" aria-hidden="true">${b.steps[0].e}</div>
+    <div class="gd-main">
+      <p class="gd-count">${b.steps.length} steps, about ${Math.max(1, Math.round(b.steps.reduce((n, x) => n + x.s, 0) / 60))} minutes</p>
+      <p class="gd-say" aria-live="polite">${esc(b.ready || 'Get comfortable, then press start.')}</p>
+      <div class="gd-bar" aria-hidden="true"><span></span></div>
+      <div class="game-actions"><button type="button" class="btn primary" data-gd="start">Start</button>
+        <button type="button" class="btn" data-gd="next" hidden>Next step</button>
+        ${canSpeak ? `<label class="gd-aloud"><input type="checkbox" data-gd-aloud ${B === 'little' ? 'checked' : ''}> Read each step aloud</label>` : ''}</div>
     </div></div>`,
 
   figure: (b, id) => `<div class="blk figure" data-b="${id}">${figure(b.art)}</div>`,
@@ -223,6 +258,18 @@ const T = {
     <div class="dg-card"></div>
     ${drawArea(`${b.key}.canvas`, 1.5, 'blank', 'Draw and guess')}
     ${textField(`${b.key}.guess`, B === 'teen' ? 'Guess' : 'Your guess', 1, 'Type a guess')}
+  </div>`,
+
+  charades: (b, id) => `<div class="blk game dg" data-b="${id}" data-game="charades" data-key="${esc(b.key)}">
+    <div class="game-bar"><p class="game-status" aria-live="polite"></p><div class="game-actions"></div></div>
+    <div class="dg-card"></div>
+  </div>`,
+
+  trail: (b, id) => `<div class="blk game trail" data-b="${id}" data-game="trail" data-key="${esc(b.key)}">
+    <div class="game-bar"><p class="game-status" aria-live="polite"></p><div class="game-actions"></div></div>
+    <div class="trail-board"></div>
+    <div class="tt-card trail-card" aria-live="polite"></div>
+    <ul class="tt-legend">${Object.values(TRAIL_KINDS).map((k) => `<li><span style="--c:${k.c}"></span>${k.e} ${k.name}</li>`).join('')}</ul>
   </div>`,
 
   tower: (b, id) => `<div class="blk game tt" data-b="${id}" data-game="tower" data-key="${esc(b.key)}">
@@ -259,6 +306,7 @@ class DrawPad {
     this.color = CRAYONS.find((c) => c.c === ctx.me.color)?.c || CRAYONS[0].c;
     this.size = 1; this.tool = 'pen'; this.stampChar = STAMPS[0];
     this.cur = null;
+    this.redoStack = [];
     this.bindTools();
     this.bindPointer();
     this.ro = new ResizeObserver(() => this.resize());
@@ -285,7 +333,10 @@ class DrawPad {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-    for (const s of this.strokes) this.paint(s, 0);
+    const list = this.strokes;
+    let from = 0; // nothing before the last "clear" shows
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].wipe) { from = i + 1; break; }
+    for (let i = from; i < list.length; i++) this.paint(list[i], 0);
   }
 
   drawFrom(id, fromPt) {
@@ -306,6 +357,7 @@ class DrawPad {
       g.restore();
       return;
     }
+    if (!s.p) return;
     const p = s.p; const n = p.length / 2;
     g.save();
     g.globalCompositeOperation = s.e ? 'destination-out' : 'source-over';
@@ -334,9 +386,11 @@ class DrawPad {
     const cv = this.canvas;
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (this.cur) return; // a second finger or a resting palm
       e.preventDefault();
+      this.redoStack = []; this.syncRedo();
       const [x, y] = this.pos(e);
-      const id = `${this.ctx.me.id.slice(0, 6)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+      const id = this.newId();
       if (this.tool === 'stamp') {
         this.ctx.emit({ type: 'stamp', canvas: this.key, stroke: { id, by: this.ctx.me.id, s: this.stampChar, x, y, size: STAMP_SIZES[this.size] } });
         return;
@@ -364,11 +418,15 @@ class DrawPad {
     cv.addEventListener('pointermove', move);
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
   }
 
   bindTools() {
     const r = this.root;
-    const crayons = r.querySelectorAll('.crayon');
+    const crayons = r.querySelectorAll('.crayon, .swatch');
+    const skinTray = r.querySelector('.skin-tray');
+    const moreBtn = r.querySelector('[data-more]');
+    moreBtn.addEventListener('click', () => { skinTray.hidden = !skinTray.hidden; moreBtn.setAttribute('aria-expanded', String(!skinTray.hidden)); });
     const setColor = (c) => {
       this.color = c;
       crayons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === c && this.tool === 'pen')));
@@ -390,33 +448,60 @@ class DrawPad {
       this.stampChar = b.dataset.stamp;
       r.querySelectorAll('[data-stamp]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     }));
-    const confirmBox = r.querySelector('.clear-confirm');
+    this.redoBtn = r.querySelector('[data-act="redo"]');
     r.querySelector('[data-act="undo"]').addEventListener('click', () => {
       const mine = this.strokes.filter((s) => s.by === this.ctx.me.id);
       const last = mine[mine.length - 1];
-      if (last) this.ctx.emit({ type: 'undo', canvas: this.key, id: last.id });
+      if (!last) return;
+      this.redoStack.push(JSON.parse(JSON.stringify(last)));
+      this.ctx.emit({ type: 'undo', canvas: this.key, id: last.id });
+      this.syncRedo();
     });
-    r.querySelector('[data-act="clear"]').addEventListener('click', () => { confirmBox.hidden = false; });
-    r.querySelector('[data-act="clear-no"]').addEventListener('click', () => { confirmBox.hidden = true; });
-    r.querySelector('[data-act="clear-yes"]').addEventListener('click', () => {
-      confirmBox.hidden = true;
-      this.ctx.emit({ type: 'clear', canvas: this.key });
+    this.redoBtn.addEventListener('click', () => {
+      const s = this.redoStack.pop();
+      if (s?.wipe) this.ctx.emit({ type: 'clear', canvas: this.key, id: s.id, by: s.by });
+      else if (s?.s) this.ctx.emit({ type: 'stamp', canvas: this.key, stroke: s });
+      else if (s) {
+        this.ctx.emit({ type: 'stroke-start', canvas: this.key, stroke: { ...s, p: s.p.slice(0, 2) } });
+        for (let i = 2; i < s.p.length; i += 4000) this.ctx.emit({ type: 'stroke-pts', canvas: this.key, id: s.id, p: s.p.slice(i, i + 4000) });
+        this.ctx.emit({ type: 'stroke-end', canvas: this.key, id: s.id });
+      }
+      this.syncRedo();
+    });
+    // Clearing can be undone, so it doesn't need an "are you sure".
+    r.querySelector('[data-act="clear"]').addEventListener('click', () => {
+      if (!this.strokes.length || this.strokes[this.strokes.length - 1].wipe) return;
+      this.redoStack = []; this.syncRedo();
+      this.ctx.emit({ type: 'clear', canvas: this.key, id: this.newId(), by: this.ctx.me.id });
     });
     setTool('pen');
   }
 
+  newId() { return `${this.ctx.me.id.slice(0, 6)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`; }
+  syncRedo() { if (this.redoBtn) this.redoBtn.disabled = !this.redoStack.length; }
+
   destroy() { this.ro.disconnect(); }
 }
 
-// ── Breathing guide (local to each screen) ──────────────────────────
-function bindBreathe(root) {
+// ── Breathing guide and guided steps ────────────────────────────────
+// Both run on every screen in a live session: starting or stopping one tells the
+// others through ctx.act, and each screen keeps its own time from there.
+const BREATH_SAY = {
+  in: 'Breathe in through your nose…', out: 'Breathe out slowly, like letting air out of a balloon…',
+  hold: 'Hold it gently…', rest: 'Rest before the next breath…',
+};
+function bindBreathe(root, ctx) {
   const btn = root.querySelector('[data-breathe]');
   const say = root.querySelector('.breathe-say');
   const count = root.querySelector('.breathe-count');
   const balloon = root.querySelector('.balloon');
+  const kinds = root.querySelectorAll('[data-pattern]');
   const ROUNDS = +root.dataset.rounds || 5;
+  const id = root.dataset.b;
   let timers = [];
   let running = false;
+  let pattern = 0;
+  const setPattern = (i) => { pattern = BREATHS[i] ? i : 0; kinds.forEach((k) => k.setAttribute('aria-pressed', String(+k.dataset.pattern === pattern))); };
   const stop = (msg) => {
     timers.forEach(clearTimeout); timers = []; running = false;
     btn.textContent = 'Start again';
@@ -425,29 +510,77 @@ function bindBreathe(root) {
     say.textContent = msg || 'Press start, then breathe along with the balloon.';
     count.textContent = '';
   };
-  const IN = 4; const OUT = 6;
   const run = () => {
+    timers.forEach(clearTimeout); timers = [];
     running = true; btn.textContent = 'Stop';
     let t = 0;
     for (let r = 0; r < ROUNDS; r++) {
-      timers.push(setTimeout(() => {
-        say.textContent = 'Breathe in through your nose…';
-        balloon.style.transitionDuration = `${IN}s`; balloon.style.transform = 'scale(1)';
-      }, t));
-      for (let i = 1; i <= IN; i++) timers.push(setTimeout(() => { count.textContent = String(i); }, t + (i - 1) * 1000));
-      t += IN * 1000;
-      timers.push(setTimeout(() => {
-        say.textContent = 'Breathe out slowly, like letting air out of a balloon…';
-        balloon.style.transitionDuration = `${OUT}s`; balloon.style.transform = 'scale(.62)';
-      }, t));
-      for (let i = OUT; i >= 1; i--) timers.push(setTimeout(() => { count.textContent = String(i); }, t + (OUT - i) * 1000));
-      t += OUT * 1000;
+      for (const [kind, secs] of BREATHS[pattern].steps) {
+        timers.push(setTimeout(() => {
+          say.textContent = BREATH_SAY[kind];
+          if (kind === 'in' || kind === 'out') {
+            balloon.style.transitionDuration = `${secs}s`;
+            balloon.style.transform = kind === 'in' ? 'scale(1)' : 'scale(.62)';
+          }
+        }, t));
+        for (let i = 1; i <= secs; i++) timers.push(setTimeout(() => { count.textContent = String(kind === 'out' ? secs - i + 1 : i); }, t + (i - 1) * 1000));
+        t += secs * 1000;
+      }
     }
     timers.push(setTimeout(() => stop(`Nice breathing! ${ROUNDS} slow breaths. How does your body feel?`), t));
   };
   balloon.style.transform = 'scale(.62)';
-  btn.addEventListener('click', () => (running ? stop() : run()));
-  return () => timers.forEach(clearTimeout);
+  btn.addEventListener('click', () => {
+    if (running) { stop(); ctx.act?.(id, 'stop'); } else { run(); ctx.act?.(id, 'go', pattern); }
+  });
+  kinds.forEach((k) => k.addEventListener('click', () => {
+    setPattern(+k.dataset.pattern);
+    if (running) { run(); ctx.act?.(id, 'go', pattern); }
+  }));
+  return {
+    id,
+    act: (a, i) => { if (a === 'go') { setPattern(i); run(); } else if (running) stop(); },
+    destroy: () => timers.forEach(clearTimeout),
+  };
+}
+
+function bindGuided(root, b, ctx) {
+  const id = root.dataset.b;
+  const face = root.querySelector('.gd-face');
+  const say = root.querySelector('.gd-say');
+  const countEl = root.querySelector('.gd-count');
+  const bar = root.querySelector('.gd-bar span');
+  const startBtn = root.querySelector('[data-gd=start]');
+  const nextBtn = root.querySelector('[data-gd=next]');
+  const aloud = root.querySelector('[data-gd-aloud]');
+  let timer = 0; let at = -1;
+  const finish = (msg) => {
+    clearTimeout(timer); at = -1; stopSpeaking();
+    startBtn.textContent = 'Start again'; nextBtn.hidden = true;
+    bar.style.transitionDuration = '0s'; bar.style.width = '0';
+    face.textContent = b.steps[0].e; face.classList.remove('squeeze');
+    say.textContent = msg; countEl.textContent = '';
+  };
+  const go = (i) => {
+    clearTimeout(timer);
+    if (i >= b.steps.length) return finish(b.done || 'All done. How does your body feel now?');
+    at = i;
+    const st = b.steps[i];
+    startBtn.textContent = 'Stop'; nextBtn.hidden = false;
+    face.textContent = st.e; face.classList.toggle('squeeze', !!st.tight);
+    say.textContent = st.t; countEl.textContent = `Step ${i + 1} of ${b.steps.length}`;
+    bar.style.transitionDuration = '0s'; bar.style.width = '0';
+    void bar.offsetWidth;
+    bar.style.transitionDuration = `${st.s}s`; bar.style.width = '100%';
+    if (aloud?.checked) { stopSpeaking(); speak(st.t); }
+    timer = setTimeout(() => go(i + 1), st.s * 1000);
+    return undefined;
+  };
+  startBtn.addEventListener('click', () => {
+    if (at >= 0) { finish('Stopped. Start again whenever you’re ready.'); ctx.act?.(id, 'stop'); } else { go(0); ctx.act?.(id, 'go', 0); }
+  });
+  nextBtn.addEventListener('click', () => { const i = at + 1; go(i); ctx.act?.(id, 'go', i); });
+  return { id, act: (a, i) => { if (a === 'go') go(i); else if (at >= 0) finish('Stopped. Start again whenever you’re ready.'); }, destroy: () => clearTimeout(timer) };
 }
 
 // ── Games ───────────────────────────────────────────────────────────
@@ -456,6 +589,7 @@ function bindBreathe(root) {
 
 function gameDrawGuess(el, b, ctx, set) {
   const key = b.key;
+  const acting = b.type === 'charades';
   const statusEl = el.querySelector('.game-status');
   const actions = el.querySelector('.game-actions');
   const cardEl = el.querySelector('.dg-card');
@@ -471,8 +605,7 @@ function gameDrawGuess(el, b, ctx, set) {
     if (round > 0 && ids.length > 1) drawer = ids[(Math.max(0, ids.indexOf(cur)) + 1) % ids.length];
     let card;
     do { card = Math.floor(Math.random() * b.deck.length); } while (b.deck.length > 1 && card === fields[`${key}.card`]);
-    ctx.emit({ type: 'clear', canvas: `${key}.canvas` });
-    set(`${key}.guess`, null);
+    if (!acting) { ctx.emit({ type: 'clear', canvas: `${key}.canvas`, hard: true }); set(`${key}.guess`, null); }
     set(`${key}.shown`, false);
     set(`${key}.drawer`, drawer);
     set(`${key}.card`, card);
@@ -484,6 +617,7 @@ function gameDrawGuess(el, b, ctx, set) {
     if (!t) return;
     if (t.dataset.g === 'start' || t.dataset.g === 'next') nextRound();
     else if (t.dataset.g === 'show') set(`${key}.shown`, true);
+    else if (t.dataset.g === 'got') { set(`${key}.got`, (f()[`${key}.got`] || 0) + 1); set(`${key}.shown`, true); }
     else if (t.dataset.g === 'peek') { peeking = !peeking; renderNow(); }
   });
 
@@ -498,29 +632,31 @@ function gameDrawGuess(el, b, ctx, set) {
     const iDraw = solo || drawer === ctx.me.id;
     const drawerName = peers.find((p) => p.id === drawer)?.name || 'The drawer';
     if (!round || !card) {
-      statusEl.textContent = 'Draw a secret card to start.';
-      actions.innerHTML = '<button type="button" class="btn primary small" data-g="start">Draw a card</button>';
+      statusEl.textContent = acting ? 'Pick a secret card to start.' : 'Draw a secret card to start.';
+      actions.innerHTML = `<button type="button" class="btn primary small" data-g="start">${acting ? 'Pick a card' : 'Draw a card'}</button>`;
       cardEl.innerHTML = '';
       return;
     }
-    statusEl.textContent = solo ? `Round ${round}. Take turns drawing.` : iDraw ? `Round ${round}: you’re drawing.` : `Round ${round}: ${drawerName} is drawing.`;
+    const doing = acting ? 'acting' : 'drawing';
+    const got = fields[`${key}.got`] || 0;
+    statusEl.textContent = `${solo ? `Round ${round}. Take turns ${doing}.` : iDraw ? `Round ${round}: you’re ${doing}.` : `Round ${round}: ${drawerName} is ${doing}.`}${got ? ` ${got} guessed together!` : ''}`;
     actions.innerHTML = shown
       ? '<button type="button" class="btn primary small" data-g="next">Next round</button>'
-      : '<button type="button" class="btn small" data-g="show">Show the answer</button>';
+      : '<button type="button" class="btn small primary" data-g="got">Guessed it!</button><button type="button" class="btn small" data-g="show">Show the answer</button>';
     if (shown) {
       const prompt = (b.prompts?.[card.k] || '').replaceAll('{w}', card.w.toLowerCase());
       cardEl.innerHTML = `<div class="dg-reveal"><span class="dg-kind">${esc(DG_KIND[card.k] || 'Card')}</span>
-        <strong class="dg-word">${esc(card.w)}</strong>
+        <strong class="dg-word">${card.e ? `<span aria-hidden="true">${card.e}</span> ` : ''}${esc(card.w)}</strong>
         ${prompt ? `<p class="dg-talk">${esc(prompt)}${B === 'teen' ? '' : speakButton(prompt)}</p>` : ''}</div>`;
     } else if (iDraw) {
       const visible = solo ? peeking : true;
       cardEl.innerHTML = `<div class="dg-secret mine"><span class="dg-kind">Your secret card</span>
-        ${visible ? `<strong class="dg-word">${esc(card.w)}</strong>` : '<strong class="dg-word hidden-word">• • • • •</strong>'}
+        ${visible ? `<strong class="dg-word">${card.e ? `<span aria-hidden="true">${card.e}</span> ` : ''}${esc(card.w)}</strong>` : '<strong class="dg-word hidden-word">• • • • •</strong>'}
         ${solo ? `<button type="button" class="btn small" data-g="peek" aria-pressed="${peeking}">${peeking ? 'Hide card' : 'Peek at card'}</button>` : ''}
-        <span class="hint">Draw it without words or letters.</span></div>`;
+        <span class="hint">${acting ? 'Act it out with your face and body. No talking!' : 'Draw it without words or letters.'}</span></div>`;
     } else {
       cardEl.innerHTML = `<div class="dg-secret"><span class="dg-kind">Secret card</span><strong class="dg-word">🤫</strong>
-        <span class="hint">${esc(drawerName)} has a secret card. What are they drawing?</span></div>`;
+        <span class="hint">${esc(drawerName)} has a secret card. What are they ${doing}?</span></div>`;
     }
   }
   let raf = 0;
@@ -599,6 +735,7 @@ function gameTower(el, b, ctx, set) {
   const f = () => ctx.rec().fields;
   let note = '';
   let lastSig = '';
+  let refocus = null; // keyboard players keep their place after a pull
 
   const initial = () => Array.from({ length: N / 3 }, (_, r) => [r * 3, r * 3 + 1, r * 3 + 2]);
   const encode = (rows) => rows.map((row) => row.map((x) => (x == null ? '.' : x.toString(36))).join('')).join('|');
@@ -633,6 +770,7 @@ function gameTower(el, b, ctx, set) {
     if (why) { note = why; renderNow(true); return; }
     note = '';
     rows[r][rows[r].indexOf(id)] = null;
+    refocus = rows[r].find((x) => x != null) ?? id;
     let result = analyzeTower(rows); // can it stand with the block out?
     if (!result.fallen) {
       const top = rows[rows.length - 1];
@@ -815,7 +953,10 @@ function gameTower(el, b, ctx, set) {
     if (sig !== lastSig || force === true) {
       const freshFall = fallen && lastSig !== '' && !lastSig.includes('|true|');
       const out = towerSVG(rows, cats, fallen, why);
+      const hadFocus = towerEl.contains(document.activeElement) ? document.activeElement.dataset.brick : null;
       towerEl.innerHTML = out.svg;
+      if (hadFocus != null) towerEl.querySelector(`[data-brick="${refocus ?? hadFocus}"]`)?.focus({ preventScroll: true });
+      refocus = null;
       if (freshFall) dropBlocks(towerEl);
       risk = out.risk;
       lastSig = sig;
@@ -852,7 +993,9 @@ function gameMatch(el, b, ctx, set) {
   const promptEl = el.querySelector('.fm-prompt');
   const n = b.pairs.length * 2;
   const f = () => ctx.rec().fields;
-  let flipBack = null;
+  let flipBack = null; // timer that turns a wrong pair back over
+  const faceUp = () => { const fl = f(); const up = []; for (let p = 0; p < n; p++) if (fl[`${key}.f.${p}`] && !fl[`${key}.m.${p}`]) up.push(p); return up; };
+  const turnBack = () => { clearTimeout(flipBack); flipBack = null; faceUp().forEach((p) => set(`${key}.f.${p}`, false)); };
   const order = (seed) => shuffle(Array.from({ length: n }, (_, i) => i), seed);
   const pairOf = (card) => Math.floor(card / 2);
 
@@ -874,9 +1017,8 @@ function gameMatch(el, b, ctx, set) {
     if (!cardBtn) return;
     const pos = +cardBtn.dataset.pos;
     if (fields[`${key}.m.${pos}`] || fields[`${key}.f.${pos}`]) return;
-    const up = [];
-    for (let p = 0; p < n; p++) if (fields[`${key}.f.${p}`] && !fields[`${key}.m.${p}`]) up.push(p);
-    if (up.length >= 2) return;
+    let up = faceUp();
+    if (up.length >= 2) { turnBack(); up = []; } // don't wait for the last pair to turn over
     set(`${key}.f.${pos}`, true);
     if (up.length === 1) {
       const deck = order(fields[`${key}.seed`] || 7);
@@ -887,11 +1029,8 @@ function gameMatch(el, b, ctx, set) {
         set(`${key}.m.${pos}`, true);
         set(`${key}.last`, pairOf(deck[pos]));
       } else {
-        flipBack = setTimeout(() => {
-          const now = f();
-          if (!now[`${key}.m.${pos}`]) set(`${key}.f.${pos}`, false);
-          if (!now[`${key}.m.${other}`]) set(`${key}.f.${other}`, false);
-        }, 1000);
+        clearTimeout(flipBack);
+        flipBack = setTimeout(turnBack, 1100);
       }
     }
   });
@@ -904,36 +1043,205 @@ function gameMatch(el, b, ctx, set) {
     return card % 2 ? `<span class="fm-word">${esc(side)}</span>` : `<span class="fm-emoji">${esc(side)}</span>`;
   }
 
+  let shownSeed = null;
   function renderNow() {
     const fields = f();
-    const deck = order(fields[`${key}.seed`] || 7);
+    const seed = fields[`${key}.seed`] || 7;
+    const deck = order(seed);
+    if (seed !== shownSeed) {
+      shownSeed = seed;
+      grid.innerHTML = deck.map((_, pos) => `<button type="button" class="fm-card" data-pos="${pos}">
+        <span class="fm-inner"><span class="fm-back" aria-hidden="true"></span><span class="fm-front"></span></span></button>`).join('');
+    }
     let matched = 0;
-    grid.innerHTML = deck.map((card, pos) => {
-      const isUp = !!fields[`${key}.f.${pos}`];
+    deck.forEach((card, pos) => {
+      const el2 = grid.children[pos];
       const isMatched = !!fields[`${key}.m.${pos}`];
+      const isUp = isMatched || !!fields[`${key}.f.${pos}`];
       if (isMatched) matched++;
-      const label = isUp || isMatched ? `Card: ${b.pairs[pairOf(card)].t}` : `Card ${pos + 1}, face down`;
-      return `<button type="button" class="fm-card ${isUp || isMatched ? 'up' : ''} ${isMatched ? 'matched' : ''}" data-pos="${pos}" aria-label="${esc(label)}">
-        <span class="fm-inner"><span class="fm-back" aria-hidden="true"></span><span class="fm-front">${isUp || isMatched ? face(card) : ''}</span></span></button>`;
-    }).join('');
+      const front = el2.querySelector('.fm-front');
+      if (isUp) front.innerHTML = face(card);
+      else if (front.innerHTML) setTimeout(() => { if (!el2.classList.contains('up')) front.innerHTML = ''; }, 350); // after it turns
+      el2.classList.toggle('up', isUp);
+      el2.classList.toggle('matched', isMatched);
+      el2.setAttribute('aria-label', isUp ? `Card: ${b.pairs[pairOf(card)].t}${isMatched ? ', matched' : ''}` : `Card ${pos + 1}, face down`);
+    });
+    // If whoever turned the last pair has gone, turn it back for them.
+    if (faceUp().length < 2) { clearTimeout(flipBack); flipBack = null; } else if (!flipBack) flipBack = setTimeout(turnBack, 2600);
     const moves = fields[`${key}.moves`] || 0;
     const done = matched === n;
     statusEl.textContent = done ? `All matched in ${moves} turns!` : `${matched / 2} of ${b.pairs.length} pairs found`;
     const last = fields[`${key}.last`];
-    promptEl.innerHTML = last != null && b.prompt
-      ? `${esc(b.prompt.replaceAll('{t}', b.pairs[last].t.toLowerCase()))}${B === 'teen' ? '' : speakButton(b.prompt.replaceAll('{t}', b.pairs[last].t.toLowerCase()))}` : '';
+    const pair = last != null ? b.pairs[last] : null;
+    const line = pair && b.prompt ? b.prompt.replaceAll('{t}', pair.t.toLowerCase()) : '';
+    promptEl.innerHTML = line ? `${esc(line)}${B === 'teen' ? '' : speakButton(line)}` : '';
+  }
+  let raf = 0;
+  const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
+  return { render: renderSoon, renderNow, onField: renderSoon, destroy: () => clearTimeout(flipBack) };
+}
+
+// Kite Trail: a board game everyone wins. Roll, fly along the string, and answer or
+// do what the space says. It ends when every kite has landed.
+function gameTrail(el, b, ctx, set) {
+  const key = b.key;
+  const LAST = TRAIL.length - 1;
+  const COLS = 7;
+  const boardEl = el.querySelector('.trail-board');
+  const statusEl = el.querySelector('.game-status');
+  const actions = el.querySelector('.game-actions');
+  const cardEl = el.querySelector('.trail-card');
+  const f = () => ctx.rec().fields;
+  const DOT = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  const spot = (i) => {
+    const row = Math.floor(i / COLS);
+    const inRow = i % COLS;
+    const col = row % 2 ? COLS - 1 - inRow : inRow;
+    return [90 + col * 136.6, 560 - row * 155 + Math.sin(col * 1.15 + row) * 26];
+  };
+  // One device: the grown-up and the child take turns. Live: everyone has a kite.
+  const seats = () => {
+    const live = ctx.peers();
+    const list = live.length > 1 ? live : ctx.pair?.() || [{ id: 'host', name: 'Grown-up', avatar: '🌻', color: '#7C5CE0' }, { id: 'kid', name: 'Child', avatar: '🙂', color: '#B85400' }];
+    return list.slice(0, 4).map((p, i) => ({ ...p, seat: i }));
+  };
+  const at = (seat) => Math.max(0, Math.min(LAST, f()[`${key}.p${seat}`] || 0));
+  const shown = new Map(); // seat -> space currently drawn at
+  let lastRoll = null;
+
+  const turnSeat = (list) => {
+    const want = f()[`${key}.turn`] ?? (list.length > 1 ? 1 : 0); // the child goes first
+    for (let i = 0; i < list.length; i++) { const s = (want + i) % list.length; if (at(s) < LAST) return s; }
+    return -1;
+  };
+
+  function roll() {
+    const list = seats();
+    const seat = turnSeat(list);
+    if (seat < 0) return;
+    const n = 1 + Math.floor(Math.random() * 6);
+    const hit = Math.min(LAST, at(seat) + n);
+    const to = TRAIL[hit] === 'lift' ? Math.min(LAST, hit + 3) : hit;
+    const count = (f()[`${key}.n`] || 0) + 1;
+    if (!f()[`${key}.seed`]) set(`${key}.seed`, newSeed());
+    set(`${key}.p${seat}`, to);
+    set(`${key}.who`, seat);
+    set(`${key}.via`, hit === to ? null : hit);
+    set(`${key}.die`, n);
+    set(`${key}.turn`, (seat + 1) % list.length);
+    set(`${key}.n`, count);
+  }
+  el.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-g]')?.dataset.g;
+    if (g === 'roll') roll();
+    if (g === 'again') {
+      for (let i = 0; i < 4; i++) set(`${key}.p${i}`, null);
+      ['who', 'via', 'die', 'turn', 'n'].forEach((k) => set(`${key}.${k}`, null));
+      set(`${key}.seed`, newSeed());
+    }
+  });
+
+  const pts = Array.from({ length: TRAIL.length }, (_, i) => spot(i));
+  const line = pts.map(([x, y], i) => {
+    if (!i) return `M${x.toFixed(0)},${y.toFixed(0)}`;
+    const [px, py] = pts[i - 1];
+    if (i % COLS) return `Q${((px + x) / 2).toFixed(0)},${((py + y) / 2 - 8).toFixed(0)} ${x.toFixed(0)},${y.toFixed(0)}`;
+    const out = x > 500 ? 62 : -62; // round the bend at the end of a row
+    return `C${(px + out).toFixed(0)},${py.toFixed(0)} ${(x + out).toFixed(0)},${y.toFixed(0)} ${x.toFixed(0)},${y.toFixed(0)}`;
+  }).join(' ');
+  boardEl.innerHTML = `<svg viewBox="0 0 1000 650" role="img" aria-label="Board with ${TRAIL.length} spaces from the ground up to the clouds">
+    <rect width="1000" height="650" rx="22" fill="#DDF1FC"/>
+    <path d="M0,628 Q250,588 500,616 T1000,604 V628 Q1000,650 978,650 H22 Q0,650 0,628 Z" fill="#9BD3A4"/>
+    <g fill="#fff"><ellipse cx="420" cy="42" rx="74" ry="20"/><ellipse cx="462" cy="30" rx="44" ry="20"/><ellipse cx="884" cy="336" rx="60" ry="16" opacity=".8"/></g>
+    <path d="${line}" fill="none" stroke="#1F2B4D" stroke-width="5" stroke-dasharray="2 13" stroke-linecap="round"/>
+    ${TRAIL.map((k, i) => {
+    const [x, y] = pts[i];
+    if (k === 'start') return `<g transform="translate(${x} ${y})"><circle r="46" fill="#F7C531" stroke="#1F2B4D" stroke-width="4"/><text y="8" text-anchor="middle" class="tr-word">Start</text></g>`;
+    if (k === 'end') return `<g transform="translate(${x} ${y})"><circle r="52" fill="#F7C531" stroke="#1F2B4D" stroke-width="4"/><text y="17" text-anchor="middle" font-size="50">🌞</text></g>`;
+    const t = TRAIL_KINDS[k];
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="40" fill="${t.c}" stroke="#1F2B4D" stroke-width="3.5"/><text y="13" text-anchor="middle" font-size="37">${t.e}</text></g>`;
+  }).join('')}
+    <g class="kites"></g></svg>`;
+  const kites = boardEl.querySelector('.kites');
+
+  function placeKites(list) {
+    const here = new Map();
+    list.forEach((p) => { const i = at(p.seat); here.set(i, [...(here.get(i) || []), p.seat]); });
+    const offset = (seat, i) => { const all = here.get(i) || [seat]; return (all.indexOf(seat) - (all.length - 1) / 2) * 44; };
+    const pos = (seat, i) => { const [x, y] = pts[i]; return `translate(${(x + offset(seat, at(seat))).toFixed(1)}px, ${(y - 30).toFixed(1)}px)`; };
+    const sig = list.map((p) => `${p.id}${p.avatar}${p.color}`).join();
+    if (kites.dataset.sig !== sig) {
+      kites.dataset.sig = sig;
+      kites.innerHTML = list.map((p) => `<g class="tr-kite" data-seat="${p.seat}"><path d="M0,-46 L30,-8 L0,38 L-30,-8 Z" fill="${esc(p.color)}" stroke="#1F2B4D" stroke-width="4" stroke-linejoin="round"/><circle cy="-8" r="20" fill="#fff"/><text y="3" text-anchor="middle" font-size="28">${esc(p.avatar)}</text></g>`).join('');
+      shown.clear();
+    }
+    const via = f()[`${key}.via`];
+    list.forEach((p) => {
+      const k = kites.children[p.seat];
+      const to = at(p.seat);
+      const from = shown.get(p.seat);
+      shown.set(p.seat, to);
+      k.style.transform = pos(p.seat, to);
+      if (from == null || to <= from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const steps = [];
+      const walkTo = via != null && f()[`${key}.who`] === p.seat ? via : to;
+      for (let i = from; i <= walkTo; i++) steps.push(pos(p.seat, i));
+      if (walkTo !== to) steps.push(steps[steps.length - 1], pos(p.seat, to));
+      k.animate(steps.map((transform) => ({ transform, easing: 'ease-in-out' })), { duration: 230 * (steps.length - 1) });
+    });
+  }
+
+  function renderNow() {
+    const fields = f();
+    const list = seats();
+    const live = ctx.peers().length > 1;
+    const seat = turnSeat(list);
+    const n = fields[`${key}.n`] || 0;
+    const die = fields[`${key}.die`];
+    placeKites(list);
+    const who = list[fields[`${key}.who`]];
+    if (seat < 0) statusEl.textContent = 'Every kite has landed. You all made it!';
+    else {
+      const p = list[seat];
+      statusEl.textContent = live && p.id === ctx.me.id ? 'Your turn!' : `${p.name}’s turn`;
+    }
+    const canRoll = seat >= 0 && (!live || list[seat].id === ctx.me.id || ctx.me.id === 'host');
+    const dieSVG = `<svg class="die ${die !== lastRoll?.die || n !== lastRoll?.n ? 'fresh' : ''}" viewBox="0 0 60 60" width="46" height="46" role="img" aria-label="${die ? `Rolled ${die}` : 'Die'}"><rect x="3" y="3" width="54" height="54" rx="12" fill="#fff" stroke="#1F2B4D" stroke-width="4"/>${(DOT[die] || []).map((d) => `<circle cx="${15 + (d % 3) * 15}" cy="${15 + Math.floor(d / 3) * 15}" r="5.2" fill="#1F2B4D"/>`).join('')}</svg>`;
+    const rollFocused = actions.contains(document.activeElement);
+    actions.innerHTML = `${dieSVG}${seat < 0 ? '' : `<button type="button" class="btn primary" data-g="roll" ${canRoll ? '' : 'disabled'}>Roll</button>`}
+      ${n ? `<button type="button" class="btn small" data-g="again">${seat < 0 ? 'Play again' : 'Start over'}</button>` : ''}`;
+    if (rollFocused) actions.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    lastRoll = { die, n };
+    if (!n || !who) {
+      cardEl.innerHTML = `<p class="tt-q muted">${B === 'little' ? 'Roll and fly your kite up to the sun!' : 'Roll to fly your kite along the string. Do what the space says, then pass the turn. The game ends when everyone lands, so nobody loses.'}</p>`;
+      return;
+    }
+    const space = at(who.seat);
+    const kind = TRAIL[space];
+    const seed = fields[`${key}.seed`] || 1;
+    let html = '';
+    if (fields[`${key}.via`] != null) html += '<p class="tt-note">🌬️ A breeze lifts the kite three spaces ahead!</p>';
+    if (kind === 'end') html += `<p class="tt-q">${esc(who.avatar)} ${esc(who.name)} landed!</p><p>${esc(b.landing)}</p>${B === 'teen' ? '' : speakButton(b.landing)}`;
+    else {
+      const t = TRAIL_KINDS[kind];
+      const q = kind === 'rest' ? b.rest : shuffle(b.cards[kind], seed + kind.length * 37)[n % b.cards[kind].length];
+      html += `<span class="tt-cat" style="--c:${t.c}">${t.e} ${t.name}, for ${esc(who.name)}</span><p class="tt-q">${esc(q)}</p>${B === 'teen' ? '' : speakButton(q)}`;
+    }
+    cardEl.innerHTML = html;
   }
   let raf = 0;
   const renderSoon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(renderNow); };
   return { render: renderSoon, renderNow, onField: renderSoon };
 }
 
-const GAMES = { drawguess: gameDrawGuess, tower: gameTower, match: gameMatch };
+const GAMES = { drawguess: gameDrawGuess, charades: gameDrawGuess, tower: gameTower, match: gameMatch, trail: gameTrail };
 
 // ── Public: render a worksheet into a container ─────────────────────
 export function renderWorksheet(host, ws, ctx) {
   // ws: a worksheet already resolved for one age group (sheetFor)
-  // ctx: { rec: () => record, me: {id,color,name}, emit(op), onFocus(key|null), peers() }
+  // ctx: { rec: () => record, me: {id,color,name}, emit(op), onFocus(key|null), peers(),
+  //        pair?() players when sharing one device, act?(blockId, action, n) to run a
+  //        timer on every screen, wins?(peer) who keeps a box both people tapped at once }
   B = ws.band || 'kid';
   host.innerHTML = ws.blocks.map((b, i) => render(b, String(i))).join('');
   host.dataset.age = B;
@@ -945,13 +1253,18 @@ export function renderWorksheet(host, ws, ctx) {
   host.querySelectorAll('[data-canvas]').forEach((el) => {
     pads.set(el.dataset.canvas, new DrawPad(el, el.dataset.canvas, +el.dataset.aspect, ctx));
   });
-  host.querySelectorAll('.breathe').forEach((el) => cleanups.push(bindBreathe(el)));
+  const timed = [
+    ...[...host.querySelectorAll('.breathe')].map((el) => bindBreathe(el, ctx)),
+    ...[...host.querySelectorAll('[data-guided]')].map((el) => bindGuided(el, blockAt(ws.blocks, el.dataset.b), ctx)),
+  ];
+  timed.forEach((t) => cleanups.push(t.destroy));
 
   const games = [];
   host.querySelectorAll('[data-game]').forEach((el) => {
     const b = findBlock(ws.blocks, el.dataset.key);
     const g = GAMES[el.dataset.game](el, b, ctx, set);
     games.push(g);
+    if (g.destroy) cleanups.push(g.destroy);
     watchers.push({ prefix: `${b.key}.`, fn: g.onField });
     g.renderNow();
   });
@@ -989,6 +1302,15 @@ export function renderWorksheet(host, ws, ctx) {
     }
   });
 
+  // The box this person is writing in. It's theirs until they leave it or pause for a
+  // while, so a box someone tapped and forgot doesn't stay locked for the other person.
+  let writing = null;
+  let idle = 0;
+  const release = () => { clearTimeout(idle); if (writing !== null) { writing = null; ctx.onFocus(null); } };
+  const keepClaim = () => { clearTimeout(idle); idle = setTimeout(release, 20000); };
+  const claim = (key) => { writing = key; ctx.onFocus(key); keepClaim(); };
+  cleanups.push(() => clearTimeout(idle));
+
   const autosize = (el) => {
     if (el.tagName !== 'TEXTAREA') return;
     el.style.height = 'auto';
@@ -997,20 +1319,28 @@ export function renderWorksheet(host, ws, ctx) {
 
   host.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.kind === 'text') { autosize(el); ctx.emit({ type: 'field', key: el.dataset.k, value: el.value, typing: true }); }
+    if (el.dataset.kind !== 'text') return;
+    autosize(el);
+    if (writing !== el.dataset.k) claim(el.dataset.k); else keepClaim();
+    ctx.emit({ type: 'field', key: el.dataset.k, value: el.value, typing: true });
   });
   host.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.kind === 'check') ctx.emit({ type: 'field', key: el.dataset.k, value: el.checked });
   });
-  host.addEventListener('focusin', (e) => { if (e.target.dataset?.kind === 'text') ctx.onFocus(e.target.dataset.k); });
-  host.addEventListener('focusout', (e) => { if (e.target.dataset?.kind === 'text') ctx.onFocus(null); });
+  host.addEventListener('focusin', (e) => { if (e.target.dataset?.kind === 'text' && !e.target.readOnly) claim(e.target.dataset.k); });
+  host.addEventListener('focusout', (e) => { if (e.target.dataset?.kind === 'text') release(); });
 
   function updateField(key, value) {
     host.querySelectorAll(`[data-k="${sel(key)}"]`).forEach((el) => {
       const kind = el.dataset.kind;
       if (kind === 'text') {
-        if (document.activeElement !== el) { el.value = value ?? ''; autosize(el); }
+        const text = value ?? '';
+        if (writing !== key && el.value !== String(text)) {
+          const caret = document.activeElement === el ? el.selectionStart : null;
+          el.value = text; autosize(el);
+          if (caret !== null) el.setSelectionRange(Math.min(caret, el.value.length), Math.min(caret, el.value.length));
+        }
       } else if (kind === 'check') el.checked = !!value;
       else if (kind === 'toggle') el.setAttribute('aria-pressed', String(!!value));
       else if (kind === 'choice') el.setAttribute('aria-pressed', String(value !== null && value !== undefined && +el.dataset.v === value));
@@ -1034,7 +1364,9 @@ export function renderWorksheet(host, ws, ctx) {
     if (!wrap) return;
     const input = wrap.querySelector('[data-kind="text"]');
     const tag = wrap.querySelector('.lock-tag');
+    if (peer && writing === key && ctx.wins?.(peer)) return; // both tapped at once; this side keeps it
     if (peer) {
+      if (writing === key) release();
       wrap.classList.add('locked');
       wrap.style.setProperty('--peer', peer.color);
       tag.textContent = `${peer.name} is writing…`;
@@ -1050,6 +1382,7 @@ export function renderWorksheet(host, ws, ctx) {
   const keys = new Set([...host.querySelectorAll('[data-k]')].map((el) => el.dataset.k));
   const fields = ctx.rec().fields;
   keys.forEach((k) => updateField(k, fields[k]));
+  host.querySelectorAll('textarea').forEach(autosize);
 
   return {
     updateField,
@@ -1057,7 +1390,9 @@ export function renderWorksheet(host, ws, ctx) {
     pad: (key) => pads.get(key),
     redrawAll: () => pads.forEach((p) => p.redraw()),
     refreshGames: () => games.forEach((g) => g.render()),
-    destroy: () => { pads.forEach((p) => p.destroy()); cleanups.forEach((f) => f()); },
+    refreshAll: () => { keys.forEach((k) => updateField(k, ctx.rec().fields[k])); pads.forEach((p) => p.redraw()); games.forEach((g) => g.render()); },
+    act: (id, a, i) => timed.find((t) => t.id === String(id))?.act(a, +i || 0),
+    destroy: () => { stopSpeaking(); pads.forEach((p) => p.destroy()); cleanups.forEach((f) => f()); },
   };
 }
 
@@ -1067,4 +1402,9 @@ function findBlock(blocks, key) {
     if (b.blocks) { const f = findBlock(b.blocks, key); if (f) return f; }
   }
   return null;
+}
+
+// Finds a block from its position, like "3" or "3.1" inside a row.
+function blockAt(blocks, id) {
+  return String(id).split('.').reduce((b, i) => (b.blocks || b)[+i], blocks);
 }
